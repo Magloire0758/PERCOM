@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { supabase } from '@/lib/supabase'
+import { getCurrentUserSafely, redirectToLogin, signOutAndClear, supabase } from '@/lib/supabase'
 import { useRouter, useSearchParams } from 'next/navigation';
 
 interface Reactivation {
@@ -97,8 +97,8 @@ export default function FicheJournaliere() {
 
   async function init() {
     setInitLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) { router.push('/login'); return }
+    const { user } = await getCurrentUserSafely()
+    if (!user) { redirectToLogin(); return }
     const { data: a } = await supabase.from('agents').select('*').eq('user_id', user.id).single()
     if (
       !a ||
@@ -106,8 +106,8 @@ export default function FicheJournaliere() {
       a.statut !== 'actif' ||
       a.actif !== true
     ) {
-      await supabase.auth.signOut()
-      router.push('/login')
+      await signOutAndClear()
+      redirectToLogin()
       return
     }
     setAgent(a)

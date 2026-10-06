@@ -1,6 +1,6 @@
 # PERCOM — Contexte de reprise
 
-Mise à jour : 30 septembre 2026. Application Next.js dans ce dépôt ; base Supabase PERCOM distincte du SIG PADES. Production : https://percom-ten.vercel.app ; GitHub Magloire0758/PERCOM, publication automatique Vercel après push main.
+Mise à jour : 6 octobre 2026. Application Next.js dans ce dépôt ; base Supabase PERCOM distincte du SIG PADES. Production : https://percom-ten.vercel.app ; GitHub Magloire0758/PERCOM, publication automatique Vercel après push main.
 
 ## État vérifié
 
@@ -44,4 +44,9 @@ Raccordement local au contrat final (global, jour_date, mois/annee, nouvelle mas
 
 Claude n’étant plus disponible, Codex reprend la finalisation. Le complément local `supabase/migrations/202609300005_objectifs_modeles_finalisation.sql` conserve `admin_muter_membre_equipe`, protège les changements directs d’agence, ajoute file de reprise, aperçu et renouvellement `service_role`. Il remplace la proposition 16.3b avec `admin_muter_agent`.
 
-Statut : fichier revu statiquement, non appliqué et non recetté en base. Les Lots 16.1/16.2/16.2b/16.3 fournis séparément restent prérequis. Ne pas raccorder ni publier l’interface des modèles avant compilation SQL, vérification des grants et recette réelle, notamment les scénarios concurrents.
+Statut au 30 septembre 2026 : PADES déclare les cinq migrations appliquées et la tâche `/api/cron/objectifs-modeles` visible dans Vercel. Le frontend des modèles est raccordé localement pour Admin, Responsable d’agence et DG dans `components/ObjectiveModels.tsx`. Build de production, TypeScript et ESLint réussis ; recette métier connectée et publication de cette nouvelle interface restent à effectuer.
+
+
+## Récupération des sessions Supabase invalides — 6 octobre 2026
+
+Le navigateur peut conserver un jeton de renouvellement déjà révoqué, notamment après une déconnexion, une rotation de session ou un ancien état local. Le client central `lib/supabase.ts` reconnaît désormais les erreurs de session/refresh, supprime uniquement les cookies et stockages du projet Supabase PERCOM, puis les écrans authentifiés effectuent un rechargement complet vers `/login`. Les déconnexions et les récupérations de jeton des exports/routes admin utilisent le même nettoyage. TypeScript, lint ciblé et build Next.js réussis ; aucune recette avec jeton réellement révoqué ni publication constatée à cette étape.

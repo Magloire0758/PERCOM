@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { supabase } from '@/lib/supabase'
+import { getCurrentUserSafely, redirectToLogin, signOutAndClear, supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
 import FicheDetail from '@/components/FicheDetail'
 import AgentInsights from '@/components/AgentInsights'
@@ -109,15 +109,15 @@ export default function DashboardAgent() {
   }, [agent, selectedContact])
 
   async function loadAll() {
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) { router.push('/login'); return }
+    const { user } = await getCurrentUserSafely()
+    if (!user) { redirectToLogin(); return }
     const { data: a } = await supabase
       .from('agents')
       .select('*, agences(nom), equipes!agents_equipe_id_fkey(nom)')
       .eq('user_id', user.id).single()
     if (!a || a.role !== 'agent' || a.statut !== 'actif' || a.actif !== true) {
-      await supabase.auth.signOut()
-      router.push('/login')
+      await signOutAndClear()
+      redirectToLogin()
       return
     }
     setAgent(a)
@@ -269,8 +269,8 @@ export default function DashboardAgent() {
   }
 
   async function handleLogout() {
-    await supabase.auth.signOut()
-    router.push('/login')
+    await signOutAndClear()
+    redirectToLogin()
   }
 
   // Streak

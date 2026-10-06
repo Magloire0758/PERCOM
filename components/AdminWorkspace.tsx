@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { supabase } from '@/lib/supabase';
+import { getAccessTokenSafely, supabase } from '@/lib/supabase';
 import { assertRpc } from '@/lib/agent-reporting';
 import { fetchAllRows } from '@/lib/supabase-pagination';
 import { useTeamRpc } from '@/lib/use-team-rpc';
@@ -66,10 +66,10 @@ function Drawer({ title, close, children, busy = false }: {
         close(); }} className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto bg-slate-50 p-0 text-slate-900 backdrop:bg-slate-950/50 sm:w-[min(740px,90vw)]"><header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b bg-white p-5"><h2 className="text-xl font-bold">{title}</h2><button disabled={busy} className={button} onClick={close}>Fermer</button></header><div className="space-y-5 p-5">{children}</div></dialog>;
 }
 async function requestAdmin(path: string, body: Row) {
-    const session = await supabase.auth.getSession();
-    if (!session.data.session)
+    const accessToken = await getAccessTokenSafely();
+    if (!accessToken)
         throw new Error('Session expirée.');
-    const r = await fetch('/api/admin/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, callerToken: session.data.session.access_token }) });
+    const r = await fetch('/api/admin/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, callerToken: accessToken }) });
     const result = await r.json();
     if (!r.ok || result.ok !== true)
         throw new Error(result.error || 'Opération refusée.');

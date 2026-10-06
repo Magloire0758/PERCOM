@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { supabase } from '@/lib/supabase'
+import { signOutAndClear, supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
 
 type Mode = 'login' | 'pending' | 'blocked' | 'forgot' | 'forgot_sent'
@@ -39,27 +39,27 @@ export default function LoginPage() {
 
     if (!agent) {
       setError("Compte introuvable. Contactez l'administrateur.")
-      await supabase.auth.signOut()
+      await signOutAndClear()
       setLoading(false)
       return
     }
 
     if (agent.statut === 'en_attente') {
-      await supabase.auth.signOut()
+      await signOutAndClear()
       setMode('pending')
       setLoading(false)
       return
     }
 
     if (agent.statut === 'bloque') {
-      await supabase.auth.signOut()
+      await signOutAndClear()
       setMode('blocked')
       setLoading(false)
       return
     }
 
     if (agent.statut !== 'actif' || agent.actif !== true) {
-      await supabase.auth.signOut()
+      await signOutAndClear()
       setMode('blocked')
       setLoading(false)
       return

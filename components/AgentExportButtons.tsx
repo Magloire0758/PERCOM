@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { supabase } from '@/lib/supabase'
+import { getAccessTokenSafely } from '@/lib/supabase'
 import { NETWORK_SECTIONS, AGENCY_SECTIONS, type NetworkSectionId } from '@/lib/network-export-sections'
 import type { ExportRequest } from '@/lib/agent-reporting'
 
@@ -13,9 +13,9 @@ export default function AgentExportButtons({ target, disabled = false, completeR
   async function download(format: 'pdf' | 'xlsx', sections?: NetworkSectionId[]) {
     setBusy(format); setError('')
     try {
-      const { data, error: authError } = await supabase.auth.getSession()
-      if (authError || !data.session) throw new Error('Reconnectez-vous pour exporter.')
-      const response = await fetch('/api/agent/exports', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` }, body: JSON.stringify({ ...target, format, ...(sections?{sections}:{}) }) })
+      const accessToken = await getAccessTokenSafely()
+      if (!accessToken) throw new Error('Reconnectez-vous pour exporter.')
+      const response = await fetch('/api/agent/exports', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ ...target, format, ...(sections?{sections}:{}) }) })
       if (!response.ok) {
         const body = await response.json().catch(() => null)
         throw new Error(body?.error || 'Export indisponible. Réessayez.')

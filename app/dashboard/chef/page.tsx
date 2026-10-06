@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { supabase } from '@/lib/supabase'
+import { getCurrentUserSafely, redirectToLogin, signOutAndClear, supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
 import AgentInsights from '@/components/AgentInsights'
 import AgentExportButtons from '@/components/AgentExportButtons'
@@ -127,15 +127,15 @@ export default function DashboardChef() {
   }, [agent, selectedContact])
 
   async function loadAll() {
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) { router.push('/login'); return }
+    const { user } = await getCurrentUserSafely()
+    if (!user) { redirectToLogin(); return }
     const { data: a } = await supabase
       .from('agents')
       .select('*, agences(nom), equipes!agents_equipe_id_fkey(id, nom, chef_id)')
       .eq('user_id', user.id).single()
     if (!a || a.role !== 'chef' || a.statut !== 'actif' || a.actif !== true) {
-      await supabase.auth.signOut()
-      router.push('/login')
+      await signOutAndClear()
+      redirectToLogin()
       return
     }
     setAgent(a)
@@ -326,8 +326,8 @@ export default function DashboardChef() {
   }
 
   async function handleLogout() {
-    await supabase.auth.signOut()
-    router.push('/login')
+    await signOutAndClear()
+    redirectToLogin()
   }
 
   const ecartsListe = fiches.filter(f => getEcart(f) !== 0)
