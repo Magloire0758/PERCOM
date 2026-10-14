@@ -31,7 +31,7 @@ async function exportRequest(request: Request) {
   if (agentError || !agent || !['agent', 'chef', 'responsable', 'dg', 'admin'].includes(agent.role) || agent.actif !== true || agent.statut !== 'actif') return fail('Compte actif autorisé requis.', 403)
   let body
   try { body = await request.json() } catch { return fail('Requête invalide.', 400) }
-  if (!body || !['pdf', 'xlsx'].includes(body.format) || !['fiche', 'intervalle', 'statistiques', 'equipe', 'agence', 'reseau', 'objectifs_consolides'].includes(body.type)) return fail('Format ou rapport invalide.', 400)
+  if (!body || !['pdf', 'xlsx'].includes(body.format) || !['fiche', 'intervalle', 'statistiques', 'equipe', 'agence', 'reseau', 'objectifs_consolides', 'tableau_bord_zone'].includes(body.type)) return fail('Format ou rapport invalide.', 400)
   if (body.type === 'objectifs_consolides' && !['responsable','dg','admin'].includes(agent.role)) return fail('Compte gestionnaire requis.', 403)
   if (body.type === 'equipe' && !['chef', 'responsable', 'dg', 'admin'].includes(agent.role)) return fail('Compte chef ou responsable requis.', 403)
   if (body.type === 'agence' && !['responsable', 'dg', 'admin'].includes(agent.role)) return fail('Compte responsable requis.', 403)
@@ -48,6 +48,32 @@ async function exportRequest(request: Request) {
       const result = await client.rpc('rapport_fiche_journaliere', { p_fiche_id: body.ficheId })
       const report = assertRpc<DailyReport>(result.data, result.error)
       model = dailyModel(report); suffix = report.entete.date
+    } else if (body.type === 'tableau_bord_zone') {
+      const uuid = (v: unknown) => v === undefined || v === null || v === '' || (typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v))
+      const indicators: Record<string, [string, boolean]> = { cible_montant_smart: ['Collecte', true], cible_commissions: ['Commission', true], cible_adhesions: ['Adhésion Tontine', false], cible_reactivations_nb: ['Réactivation', false], cible_comptes_dat: ['Ouverture de compte', false], cible_depot_pe: ['Plan Épargne', true], cible_assurances_nb: ['Assurances', false] }
+      const mois = Number(body.mois), annee = Number(body.annee)
+      if (typeof body.champ !== 'string' || !indicators[body.champ] || !Number.isInteger(mois) || mois < 1 || mois > 12 || !Number.isInteger(annee) || annee < 2000 || annee > 2100) return fail('Indicateur ou mois invalide.', 400)
+      if (![body.agenceId, body.equipeId, body.membreId].every(uuid)) return fail('Périmètre invalide.', 400)
+      const result = await client.rpc('objectifs_tableau_bord_zone', { p_champ: body.champ, p_mois: mois, p_annee: annee, p_agence_id: body.agenceId || null, p_equipe_id: body.equipeId || null, p_agent_id: body.membreId || null, p_statuts: ['validee'] })
+      type Ligne = { prenom: string; nom: string; agence_nom: string | null; zones: string[]; objectif: number; realise: number; taux: number | null; ecart: number; autres_ecarts: number; nb_regularisations: number }
+      const data = assertRpc<{ ok: true; lignes: Ligne[]; total: { objectif: number; realise: number; ecart: number; taux: number | null } }>(result.data, result.error)
+      const [label, money] = indicators[body.champ]
+      const rows = data.lignes.map(l => ({ zone: (l.zones || []).join(', '), agence: l.agence_nom || '', collaborateur: `${l.prenom} ${l.nom}`.trim(), objectif: l.objectif, realise: l.realise, taux: l.taux, ecart: l.ecart, autres_ecarts: l.autres_ecarts, nb_regularisations: l.nb_regularisations }))
+      rows.push({ zone: '', agence: '', collaborateur: 'TOTAL', objectif: data.total.objectif, realise: data.total.realise, taux: data.total.taux, ecart: data.total.ecart, autres_ecarts: null as unknown as number, nb_regularisations: null as unknown as number })
+      model = {
+        title: 'Tableau de bord des objectifs — ' + label,
+        agent: 'Pilotage des objectifs par zone',
+        period: `${String(mois).padStart(2, '0')}/${annee}`,
+        status: 'OFFICIEL — fiches validées',
+        generated: new Date().toLocaleString('fr-FR', { timeZone: 'Africa/Lome' }),
+        scope: [{ label: 'Indicateur', value: label }, { label: 'Mois', value: `${String(mois).padStart(2, '0')}/${annee}` }, { label: 'Données', value: 'Fiches validées' }],
+        sections: [{ title: 'Réalisation par collaborateur', columns: [
+          { key: 'zone', label: 'Zone' }, { key: 'agence', label: 'Agence' }, { key: 'collaborateur', label: 'Collaborateur' },
+          { key: 'objectif', label: 'Objectif', money }, { key: 'realise', label: 'Réalisé', money }, { key: 'taux', label: 'Taux (%)' },
+          { key: 'ecart', label: 'Écart', money }, { key: 'autres_ecarts', label: 'Autres écarts', money: true }, { key: 'nb_regularisations', label: 'Régul.' },
+        ], rows }],
+      }
+      suffix = `${annee}-${String(mois).padStart(2, '0')}`
     } else {
       const p = body.type === 'objectifs_consolides' ? objectivePeriod(body.periodicite, body.dateReference) : body.periode
       if (!p || !validPeriod(p) || (Date.parse(p.fin) - Date.parse(p.debut)) / 86400000 >= 366) return fail('Choisissez une période valide de 366 jours maximum.', 400)

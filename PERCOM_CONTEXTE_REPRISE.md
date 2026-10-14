@@ -50,3 +50,43 @@ Statut au 30 septembre 2026 : PADES déclare les cinq migrations appliquées et 
 ## Récupération des sessions Supabase invalides — 6 octobre 2026
 
 Le navigateur peut conserver un jeton de renouvellement déjà révoqué, notamment après une déconnexion, une rotation de session ou un ancien état local. Le client central `lib/supabase.ts` reconnaît désormais les erreurs de session/refresh, supprime uniquement les cookies et stockages du projet Supabase PERCOM, puis les écrans authentifiés effectuent un rechargement complet vers `/login`. Les déconnexions et les récupérations de jeton des exports/routes admin utilisent le même nettoyage. TypeScript, lint ciblé et build Next.js réussis ; aucune recette avec jeton réellement révoqué ni publication constatée à cette étape.
+
+
+## Administration des fiches — 6 octobre 2026
+
+L’espace Administration contient désormais une rubrique `Fiches`. Elle réutilise la file réseau serveur avec filtres période/agence/équipe/collaborateur, statuts, pagination et tri décroissant, puis ouvre le détail dans le panneau latéral existant. Export PDF/Excel de la fiche, validation, demande de correction et régularisation restent raccordés aux contrats actuels. Création pour autrui, édition complète et annulation/suppression sont affichées comme indisponibles tant que les RPC atomiques, auditées et cohérentes avec les agrégats ne sont pas déployées. TypeScript, ESLint ciblé et build réussis ; aucune recette authentifiée ni publication constatée.
+
+
+## Mutation des rôles et rattachements Admin — 6 octobre 2026
+
+Les migrations `supabase/migrations/202610060001_admin_muter_role.sql` et `202610060002_admin_structures.sql` fournissent la mutation atomique du rôle/agence/équipe et six RPC auditées pour créer/éditer agences, équipes et zones. La mutation utilisateur protège l’admin appelant et le dernier admin actif, recalcule le référent sortant, nettoie les zones incompatibles et maintient les objectifs automatiques du Lot 16. L’interface Utilisateurs contient « Rôle et rattachement » ; les formulaires de structure n’écrivent plus directement dans les tables. PADES déclare les deux migrations exécutées ; le diagnostic confirme leur installation et leurs droits, sans constituer une recette fonctionnelle.
+
+Le contrat OpenAPI de la base PERCOM a été lu sans données métier et confirme les colonnes/signatures visées. `docs/admin/admin-crud-preflight.sql` collecte en lecture seule les contraintes, triggers, policies et corps de fonctions nécessaires avant d’implémenter les suppressions et les corrections financières des fiches. TypeScript, ESLint ciblé, test des routes Admin et build réussis ; Playwright absent pour le test navigateur. Migration, recette connectée et publication restent à faire.
+
+Une tentative de `202610060001` sur une autre base a échoué à la déclaration du type `public.agents`, avant toute création ou écriture. Les migrations `001` et `002` commencent désormais par une empreinte PERCOM en lecture seule et refusent une mauvaise base avec `BASE_INCORRECTE`. Toujours sélectionner explicitement le projet `kuussvvtjjajvasfksnj` avant leur exécution.
+
+Première exécution de `202610060001` : le bloc préflight `to_regclass` a renvoyé un faux négatif avant toute écriture. Les sept relations ont ensuite été confirmées directement via le contrat REST/OpenAPI du projet PERCOM (réponses HTTP 200). Le bloc a été retiré ; réexécuter la version courante du fichier.
+
+## Invariants Admin issus du diagnostic — 6 octobre 2026
+
+Le diagnostic complet a trouvé deux blocages antérieurs : la RPC de suspension écrivait `suspendu` alors que `agents_statut_check` impose `bloque`, et les fonctions du Lot 16 écrivent `objectifs.statut_objectif='supprime'` alors que la contrainte actuelle le refusait. La migration locale `202610060003_admin_invariants.sql` corrige les deux contrats sans modifier les données existantes. Elle reste à exécuter sur PERCOM puis à recetter avant les tests de suspension et de mutation avec objectifs automatiques.
+
+Les suppressions physiques ne doivent pas être raccordées en l'état : le diagnostic confirme des cascades depuis agences/utilisateurs et la suppression d'une équipe mettrait à NULL le rattachement historique des fiches. La suite doit privilégier archivage/désactivation et annulation tracée des fiches.
+
+PADES déclare `202610060003_admin_invariants.sql` exécutée. La migration `202610060004_admin_archivage_structures.sql` ajoute l'archivage audité des équipes et zones, bloque les rattachements vers une structure inactive et retire l'ancien DELETE d'équipe aux sessions authentifiées. Le front affiche l'état, exige un motif et propose Archiver/Réactiver. PADES déclare également `004` exécutée ; la recette connectée reste à faire.
+
+PADES déclare `202610060005_admin_fiches.sql` exécutée. Elle complète la gestion des fiches : création/édition atomique, annulation logique, contrepassation des régularisations, journal et blocage du DELETE physique. Le frontend contient le formulaire complet, les filtres Annulées et l'historique de contrepassation. La recette connectée et la publication restent à faire.
+
+## Archivage des utilisateurs — 6 octobre 2026
+
+La migration locale `202610060006_admin_archivage_utilisateurs.sql` conserve le profil `agents`, les fiches et l'audit, puis coordonne cet archivage avec un soft delete Supabase Auth par la nouvelle route `/api/admin/archive-user`. Elle protège l'appelant et le dernier administrateur actif, retire un chef référent archivé, nettoie ses zones et interdit sa réactivation. L'état `en_cours/termine/erreur` permet de reprendre une synchronisation interrompue sans faux succès. Le hard delete Auth reste interdit : `agents.user_id` est en cascade.
+
+L'interface Utilisateurs sépare désormais suspension réversible et archivage définitif, affiche les comptes archivés et permet de relancer un échec Auth. TypeScript, ESLint ciblé, test de réinitialisation, test de la nouvelle route et build de production (17 routes/pages) réussissent. `006` n'est pas encore déclarée exécutée ; recette authentifiée et publication restent à faire.
+
+## Archivage des agences — 6 octobre 2026
+
+La migration locale `202610060007_admin_archivage_agences.sql`, à appliquer après `006`, remplace l'ancienne bascule d'agence sans motif. L'archivage devient audité et refuse toute agence qui conserve des comptes non archivés, équipes ou zones actives, objectifs ouverts ou modèles actifs. La signature historique à deux arguments est retirée aux sessions authentifiées. Le même lot permet d'archiver une équipe dont les seuls membres encore liés sont déjà archivés. L'interface Agence utilise désormais le panneau commun avec motif obligatoire. TypeScript, ESLint, tests de routes et build final réussissent. `007`, recette connectée et publication restent à faire.
+
+## Fermeture RLS des sessions inactives — 6 octobre 2026
+
+Le diagnostic confirme que plusieurs policies historiques acceptent toute session avec `auth.uid()` non nul. Comme un JWT peut survivre jusqu'à expiration après un soft delete, la migration locale `202610060008_sessions_inactives_rls.sql` ajoute une policy restrictive à toutes les tables publiques déjà sous RLS. Toute opération `authenticated` exige alors un profil PERCOM actif, au statut `actif` et non archivé, en plus des droits métier existants. `008` dépend de `006`. Elle n'est pas déclarée exécutée ; la recette doit tester l'ancien JWT d'un compte suspendu puis archivé.

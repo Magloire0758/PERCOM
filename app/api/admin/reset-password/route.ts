@@ -48,8 +48,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'Accès refusé (admin actif requis).' }, { status: 403 })
     }
 
-    const target = await admin.from('agents').select('user_id,role').eq('id', agentId).single()
-    if (target.error || !target.data?.user_id || !['agent','chef','responsable','dg'].includes(target.data.role)) {
+    const target = await admin.from('agents').select('user_id,role,archive_at').eq('id', agentId).single()
+    if (target.error || !target.data?.user_id || target.data.archive_at || !['agent','chef','responsable','dg'].includes(target.data.role)) {
       return NextResponse.json({ok:false,error:'Compte PERCOM cible invalide ou protégé.'},{status:403})
     }
     const userId = target.data.user_id

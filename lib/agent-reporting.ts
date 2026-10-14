@@ -8,6 +8,7 @@ export type ExportRequest = { format: 'pdf' | 'xlsx' } & (
   | { type: 'reseau'; sections?: import('./network-export-sections').NetworkSectionId[]; filtres: import('./network-reporting').NetworkFilters; periode: Period; statuts: Statut[] }
   | { type: 'agence'; sections?: import('./network-export-sections').NetworkSectionId[]; agenceId?: string; periode: Period; statuts: Statut[] }
   | { type: 'intervalle' | 'statistiques'; agentId?: string; periode: Period; statuts: Statut[] }
+  | { type: 'tableau_bord_zone'; champ: string; mois: number; annee: number; agenceId?: string | null; equipeId?: string | null; membreId?: string | null }
 )
 
 export const METRICS = [

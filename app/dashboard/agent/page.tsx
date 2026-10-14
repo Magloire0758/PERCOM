@@ -5,6 +5,7 @@ import { getCurrentUserSafely, redirectToLogin, signOutAndClear, supabase } from
 import { useRouter } from 'next/navigation'
 import FicheDetail from '@/components/FicheDetail'
 import AgentInsights from '@/components/AgentInsights'
+import AgentZoneObjectives from '@/components/AgentZoneObjectives'
 import AgentExportButtons from '@/components/AgentExportButtons'
 import EcartHistorique from '@/components/EcartHistorique'   // ← AJOUTER
 import { getEcart, getRestant } from '@/lib/ecarts'
@@ -871,7 +872,7 @@ export default function DashboardAgent() {
           </div>
         )}
 
-        {activeTab === 'performance' && <AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="stats" isDark={isDark} />}
+        {activeTab === 'performance' && <div className="space-y-5"><AgentZoneObjectives agentId={agent.id} isDark={isDark} /><AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="stats" isDark={isDark} /></div>}
 
         {/* ════ MESSAGES ════ */}
         {activeTab === 'messages' && (
