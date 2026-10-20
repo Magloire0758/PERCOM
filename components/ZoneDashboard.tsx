@@ -17,22 +17,26 @@ const INDICATORS = [
 ] as const
 
 type Ligne = { agent_id: string; prenom: string; nom: string; agence_nom: string | null; zones: string[]; objectif: number; realise: number; taux: number | null; ecart: number; autres_ecarts: number; nb_regularisations: number }
-type Board = { ok: true; champ: string; mois: number; annee: number; lignes: Ligne[]; total: { objectif: number; realise: number; ecart: number; taux: number | null } }
+type Board = { ok: true; champ: string; periodicite: string; lignes: Ligne[]; total: { objectif: number; realise: number; ecart: number; taux: number | null } }
 
 export default function ZoneDashboard({ directory }: { directory: Directory }) {
   const [champ, setChamp] = useState<typeof INDICATORS[number][0]>('cible_montant_smart')
+  const [periodicite, setPeriodicite] = useState<'journalier' | 'mensuel' | 'annuel'>('mensuel')
+  const [jour, setJour] = useState(todayLome())
   const [month, setMonth] = useState(todayLome().slice(0, 7))
+  const [year, setYear] = useState(todayLome().slice(0, 4))
+  const [excludeBlocked, setExcludeBlocked] = useState(false)
   const [agence, setAgence] = useState('')
   const [equipe, setEquipe] = useState('')
   const [agent, setAgent] = useState('')
 
-  const mois = Number(month.slice(5, 7)), annee = Number(month.slice(0, 4))
-  const valid = annee > 0 && mois >= 1 && mois <= 12
+  const dateReference = periodicite === 'journalier' ? jour : periodicite === 'annuel' ? `${year}-01-01` : `${month}-01`
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(dateReference) && Number.isFinite(Date.parse(dateReference))
   const money = INDICATORS.find(i => i[0] === champ)![2]
   const rpc = useTeamRpc<Board>('objectifs_tableau_bord_zone', {
-    p_champ: champ, p_mois: mois, p_annee: annee,
+    p_champ: champ, p_periodicite: periodicite, p_date_reference: dateReference,
     p_agence_id: agence || null, p_equipe_id: equipe || null, p_agent_id: agent || null,
-    p_statuts: ['validee'],
+    p_inclure_bloques: !excludeBlocked, p_statuts: ['validee'],
   }, valid)
 
   const fmt = (v: number | null) => v === null || v === undefined ? '—' : formatNumber(Number(v)) + (money ? ' F' : '')
@@ -45,19 +49,28 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold">Tableau de bord des objectifs</h2>
-          <p className="mt-2 text-sm text-slate-500">Objectif (dérivé des zones) vs réalisé des fiches validées, pour l’indicateur et le mois choisis. Taux = Réalisé / Objectif.</p>
+          <p className="mt-2 text-sm text-slate-500">Objectif (dérivé des zones) vs réalisé des fiches validées. Jour = mensuel ÷ 20 · Année = mensuel × 12. Taux = Réalisé / Objectif.</p>
         </div>
-        <AgentExportButtons disabled={!rpc.data || rpc.busy || !valid} target={{ type: 'tableau_bord_zone', champ, mois, annee, agenceId: agence || null, equipeId: equipe || null, membreId: agent || null }} />
+        <AgentExportButtons disabled={!rpc.data || rpc.busy || !valid} target={{ type: 'tableau_bord_zone', champ, periodicite, dateReference, agenceId: agence || null, equipeId: equipe || null, membreId: agent || null, inclureBloques: !excludeBlocked }} />
       </div>
-      <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
         <label className="text-xs text-slate-500">Indicateur
           <select aria-label="Indicateur" className={input + ' mt-1'} value={champ} onChange={e => setChamp(e.target.value as typeof champ)}>
             {INDICATORS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>
-        <label className="text-xs text-slate-500">Mois
-          <input aria-label="Mois" type="month" className={input + ' mt-1'} value={month} onChange={e => setMonth(e.target.value)} />
+        <label className="text-xs text-slate-500">Période
+          <select aria-label="Période" className={input + ' mt-1'} value={periodicite} onChange={e => setPeriodicite(e.target.value as typeof periodicite)}>
+            <option value="journalier">Jour</option><option value="mensuel">Mois</option><option value="annuel">Année</option>
+          </select>
         </label>
+        {periodicite === 'journalier' ? <label className="text-xs text-slate-500">Jour
+          <input aria-label="Jour" type="date" className={input + ' mt-1'} value={jour} onChange={e => setJour(e.target.value)} />
+        </label> : periodicite === 'annuel' ? <label className="text-xs text-slate-500">Année
+          <input aria-label="Année" type="number" min="2000" max="2100" className={input + ' mt-1'} value={year} onChange={e => setYear(e.target.value)} />
+        </label> : <label className="text-xs text-slate-500">Mois
+          <input aria-label="Mois" type="month" className={input + ' mt-1'} value={month} onChange={e => setMonth(e.target.value)} />
+        </label>}
         <label className="text-xs text-slate-500">Agence
           <select aria-label="Agence" className={input + ' mt-1'} value={agence} onChange={e => { setAgence(e.target.value); setEquipe(''); setAgent('') }}>
             <option value="">Toutes</option>{directory.agencies.map(a => <option key={a.id} value={a.id}>{a.nom}</option>)}
@@ -74,9 +87,10 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
           </select>
         </label>
       </div>
+      <label className="mt-4 flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={excludeBlocked} onChange={e => setExcludeBlocked(e.target.checked)} />Exclure les comptes bloqués des calculs</label>
     </section>
 
-    {!valid && <p role="alert" className="text-red-700">Mois invalide.</p>}
+    {!valid && <p role="alert" className="text-red-700">Période invalide.</p>}
     <NetworkState {...rpc} />
 
     {rpc.data && <>

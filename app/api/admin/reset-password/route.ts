@@ -48,9 +48,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'Accès refusé (admin actif requis).' }, { status: 403 })
     }
 
-    const target = await admin.from('agents').select('user_id,role,archive_at').eq('id', agentId).single()
-    if (target.error || !target.data?.user_id || target.data.archive_at || !['agent','chef','responsable','dg'].includes(target.data.role)) {
-      return NextResponse.json({ok:false,error:'Compte PERCOM cible invalide ou protégé.'},{status:403})
+    // Note : on ne lit pas de colonne d'archivage ici (migration 006 non appliquée en prod).
+    const target = await admin.from('agents').select('user_id, role').eq('id', agentId).single()
+    if (target.error || !target.data) {
+      return NextResponse.json({ ok: false, error: 'Compte cible introuvable.' }, { status: 404 })
+    }
+    if (target.data.role === 'admin') {
+      return NextResponse.json({ ok: false, error: 'Compte administrateur protégé : réinitialisation non autorisée depuis la console.' }, { status: 403 })
+    }
+    if (!['agent', 'chef', 'responsable', 'dg'].includes(target.data.role)) {
+      return NextResponse.json({ ok: false, error: 'Rôle de la cible non autorisé.' }, { status: 403 })
+    }
+    if (!target.data.user_id) {
+      return NextResponse.json({ ok: false, error: "Ce compte n'a pas d'accès de connexion (Auth) : il faut d'abord lui créer un accès avant de pouvoir réinitialiser un mot de passe." }, { status: 409 })
     }
     const userId = target.data.user_id
 
