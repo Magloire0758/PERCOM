@@ -9,10 +9,12 @@ interface Props {
   montantRegularise: number
   isManquant: boolean
   isDark?: boolean
+  /** Fiche mixte : ne lister que les régularisations de ce type. */
+  type?: 'manquant' | 'surplus'
 }
 
 export default function EcartHistorique({
-  ficheId, ecartTotal, montantRegularise, isManquant, isDark = false
+  ficheId, ecartTotal, montantRegularise, isManquant, isDark = false, type
 }: Props) {
   const [regs, setRegs] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
@@ -21,14 +23,14 @@ export default function EcartHistorique({
   const text = isDark ? '#f1f5f9' : '#1a1a2e'
   const sub = isDark ? '#94a3b8' : '#818387'
 
-  useEffect(() => { load() }, [ficheId])
+  useEffect(() => { load() }, [ficheId, type])
 
   async function load() {
     const { data } = await supabase.from('regularisations')
       .select('*, regularise_par_agent:regularise_par(nom, prenom, role)')
       .eq('fiche_id', ficheId)
       .order('created_at', { ascending: false })
-    setRegs(data || [])
+    setRegs((data || []).filter((r: { type_ecart?: string | null }) => !type || !r.type_ecart || r.type_ecart === type))
     setLoading(false)
   }
 

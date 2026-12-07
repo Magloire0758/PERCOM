@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { assertRpc } from '@/lib/agent-reporting';
-import { getRestant, type FicheAvecEcart } from '@/lib/ecarts';
+import { COLONNES_ECART, getRestant, type FicheAvecEcart } from '@/lib/ecarts';
 import RegularisationModal from './RegularisationModal';
 import AdminFicheEditor from './AdminFicheEditor';
 import { networkButton as button, networkPanel as panel, networkInput as input } from './network-ui';
@@ -20,7 +20,7 @@ export default function AdminFicheActions({ id, onDone }: {
 }) {
     const [fiche, setFiche] = useState<Fiche | null>(null), [comment, setComment] = useState(''), [action, setAction] = useState('valider'), [error, setError] = useState(''), [busy, setBusy] = useState(false), [regul, setRegul] = useState(false), [editing, setEditing] = useState(false), [cancelReason, setCancelReason] = useState(''), [reverse, setReverse] = useState(false), [requiresReverse, setRequiresReverse] = useState(false), [version, setVersion] = useState(0);
     const lock = useRef(false);
-    useEffect(() => { let live = true; async function load() { const r = await supabase.from('fiches_journalieres').select('id,agent_id,date,statut_validation,montant_smart,montant_mobilise,montant_caisse,montant_rapporte,montant_regularise,motif_annulation').eq('id', id).single(); if (!live)
+    useEffect(() => { let live = true; async function load() { const r = await supabase.from('fiches_journalieres').select(`id,agent_id,date,statut_validation,${COLONNES_ECART},motif_annulation`).eq('id', id).single(); if (!live)
         return; if (r.error)
         setError('Actions indisponibles.');
     else {

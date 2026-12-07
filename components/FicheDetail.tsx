@@ -1,5 +1,7 @@
 'use client'
 
+import { lignesEcart } from '@/lib/ecarts'
+
 interface FicheDetailProps {
   fiche: any
   onClose?: () => void
@@ -23,10 +25,6 @@ export default function FicheDetail({
   const border = isDark ? '#334155' : '#f1f5f9'
   const bg = isDark ? '#0f172a' : '#f8fafc'
 
-  const smart = fiche.montant_smart ?? fiche.montant_mobilise ?? 0
-  const caisse = fiche.montant_caisse ?? fiche.montant_rapporte ?? 0
-  const ecart = smart - caisse
-  const typeEcart = ecart > 0 ? 'manquant' : ecart < 0 ? 'surplus' : 'ok'
   const totalDepots = (fiche.montant_depot_pe || 0) + (fiche.montant_depot_dat || 0) + (fiche.montant_depot_dav || 0)
 
   const statutColor = fiche.statut_validation === 'validee'
@@ -86,46 +84,39 @@ export default function FicheDetail({
           ))}
         </div>
 
-        {/* Écart : manquant ou surplus */}
-        <div className="mt-3 rounded-xl p-4"
-          style={{
-            backgroundColor: typeEcart === 'ok' ? '#F0FDF4'
-              : fiche.manquant_regle ? '#F0FDF4'
-              : typeEcart === 'manquant' ? '#FEF2F2' : '#EEF2FF',
-            border: `1px solid ${typeEcart === 'ok' ? '#BBF7D0'
-              : fiche.manquant_regle ? '#BBF7D0'
-              : typeEcart === 'manquant' ? '#FECACA' : '#C7D2FE'}`
-          }}>
-          <div className="flex items-center justify-between">
-            <div>
+        {/* Écarts saisis (fiche v2) : manquant et surplus, suivis par type */}
+        {lignesEcart(fiche).length === 0 ? (
+          <div className="mt-3 rounded-xl p-4 text-xs font-medium"
+            style={{ backgroundColor: '#F0FDF4', border: '1px solid #BBF7D0', color: '#166534' }}>
+            ✅ Aucun écart
+          </div>
+        ) : lignesEcart(fiche).map(l => {
+          const regle = l.restant === 0
+          const manquant = l.type === 'manquant'
+          return (
+            <div key={l.type} className="mt-3 rounded-xl p-4"
+              style={{
+                backgroundColor: regle ? '#F0FDF4' : manquant ? '#FEF2F2' : '#EEF2FF',
+                border: `1px solid ${regle ? '#BBF7D0' : manquant ? '#FECACA' : '#C7D2FE'}`
+              }}>
               <div className="text-xs font-medium"
-                style={{
-                  color: typeEcart === 'ok' ? '#166534'
-                    : fiche.manquant_regle ? '#166534'
-                    : typeEcart === 'manquant' ? '#991B1B' : '#2A4E94'
-                }}>
-                {typeEcart === 'ok' ? '✅ Aucun écart'
-                  : fiche.manquant_regle
-                    ? (typeEcart === 'manquant' ? '✅ Manquant réglé' : '✅ Surplus régularisé')
-                    : (typeEcart === 'manquant' ? '⚠️ Manquant non réglé' : '🔵 Surplus non régularisé')}
+                style={{ color: regle ? '#166534' : manquant ? '#991B1B' : '#2A4E94' }}>
+                {regle
+                  ? (manquant ? '✅ Manquant réglé' : '✅ Surplus régularisé')
+                  : (manquant ? '⚠️ Manquant caisse non réglé' : '🔵 Surplus non régularisé')}
               </div>
-              {typeEcart !== 'ok' && (
-                <div className="font-bold text-lg mt-0.5"
-                  style={{
-                    color: fiche.manquant_regle ? '#166534'
-                      : typeEcart === 'manquant' ? '#E4322C' : '#2A4E94'
-                  }}>
-                  {Math.abs(ecart).toLocaleString()} FCFA
+              <div className="font-bold text-lg mt-0.5"
+                style={{ color: regle ? '#166534' : manquant ? '#E4322C' : '#2A4E94' }}>
+                {l.montant.toLocaleString()} FCFA
+              </div>
+              {!regle && l.regularise > 0 && (
+                <div className="text-xs mt-1" style={{ color: sub }}>
+                  Régularisé {l.regularise.toLocaleString()} F · restant {l.restant.toLocaleString()} F
                 </div>
               )}
             </div>
-            {fiche.manquant_regle_at && (
-              <div className="text-xs text-right" style={{ color: sub }}>
-                Réglé le<br />{new Date(fiche.manquant_regle_at).toLocaleDateString('fr-FR')}
-              </div>
-            )}
-          </div>
-        </div>
+          )
+        })}
       </div>
 
       {/* ── Activités ── */}
@@ -137,6 +128,7 @@ export default function FicheDetail({
             { label: 'Adhésions', value: fiche.nb_adhesions || 0 },
             { label: 'Lydé Cash', value: fiche.nb_abonnements_lyde_cash || 0 },
             { label: 'Clients parcourus', value: fiche.nb_clients_parcourus || 0 },
+            ...(fiche.nb_clients_sous_pret != null ? [{ label: 'Clients sous prêt', value: fiche.nb_clients_sous_pret }] : []),
             { label: 'Réactivations', value: fiche.reactivations?.length || 0 },
             { label: 'Augm. mise', value: fiche.augmentations_mise?.length || 0 },
           ].map(k => (

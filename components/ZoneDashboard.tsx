@@ -16,8 +16,14 @@ const INDICATORS = [
   ['cible_assurances_nb', 'Assurances', false],
 ] as const
 
-type Ligne = { agent_id: string; prenom: string; nom: string; agence_nom: string | null; zones: string[]; objectif: number; realise: number; taux: number | null; ecart: number; autres_ecarts: number; nb_regularisations: number }
-type Board = { ok: true; champ: string; periodicite: string; lignes: Ligne[]; total: { objectif: number; realise: number; ecart: number; taux: number | null } }
+// Vue collaborateur : agent_id/prenom/nom/zones. Vue zone : zone_id/zone_nom/zone_numero/collaborateurs/nb_fiches.
+type Ligne = {
+  agent_id?: string; prenom?: string; nom?: string; zones?: string[]
+  zone_id?: string | null; zone_nom?: string; zone_numero?: number | null; collaborateurs?: string[]; nb_fiches?: number
+  agence_nom: string | null; objectif: number; realise: number; taux: number | null; ecart: number; autres_ecarts: number; nb_regularisations: number
+}
+type Vue = 'collaborateur' | 'zone'
+type Board = { ok: true; champ: string; periodicite: string; groupement?: Vue; lignes: Ligne[]; total: { objectif: number; realise: number; ecart: number; taux: number | null } }
 
 export default function ZoneDashboard({ directory }: { directory: Directory }) {
   const [champ, setChamp] = useState<typeof INDICATORS[number][0]>('cible_montant_smart')
@@ -29,6 +35,7 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
   const [agence, setAgence] = useState('')
   const [equipe, setEquipe] = useState('')
   const [agent, setAgent] = useState('')
+  const [vue, setVue] = useState<Vue>('collaborateur')
 
   const dateReference = periodicite === 'journalier' ? jour : periodicite === 'annuel' ? `${year}-01-01` : `${month}-01`
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(dateReference) && Number.isFinite(Date.parse(dateReference))
@@ -37,7 +44,10 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
     p_champ: champ, p_periodicite: periodicite, p_date_reference: dateReference,
     p_agence_id: agence || null, p_equipe_id: equipe || null, p_agent_id: agent || null,
     p_inclure_bloques: !excludeBlocked, p_statuts: ['validee'],
+    // Envoyé seulement en vue zone : la vue collaborateur reste compatible avec la RPC v2.
+    ...(vue === 'zone' ? { p_groupement: 'zone' } : {}),
   }, valid)
+  const parZone = rpc.data?.groupement === 'zone'
 
   const fmt = (v: number | null) => v === null || v === undefined ? '—' : formatNumber(Number(v)) + (money ? ' F' : '')
   const taux = (v: number | null) => v === null || v === undefined ? '—' : formatNumber(Number(v)) + ' %'
@@ -51,7 +61,14 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
           <h2 className="text-xl font-bold">Tableau de bord des objectifs</h2>
           <p className="mt-2 text-sm text-slate-500">Objectif (dérivé des zones) vs réalisé des fiches validées. Jour = mensuel ÷ 20 · Année = mensuel × 12. Taux = Réalisé / Objectif.</p>
         </div>
-        <AgentExportButtons disabled={!rpc.data || rpc.busy || !valid} target={{ type: 'tableau_bord_zone', champ, periodicite, dateReference, agenceId: agence || null, equipeId: equipe || null, membreId: agent || null, inclureBloques: !excludeBlocked }} />
+        <div className="flex flex-wrap items-center gap-3">
+          <div role="group" aria-label="Vue du tableau" className="flex rounded-xl border border-slate-200 p-1">
+            {([['collaborateur', 'Par collaborateur'], ['zone', 'Par zone']] as const).map(([id, label]) =>
+              <button key={id} type="button" aria-pressed={vue === id} onClick={() => setVue(id)}
+                className={'rounded-lg px-3 py-2 text-sm font-semibold ' + (vue === id ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')}>{label}</button>)}
+          </div>
+          <AgentExportButtons disabled={!rpc.data || rpc.busy || !valid} target={{ type: 'tableau_bord_zone', champ, periodicite, dateReference, agenceId: agence || null, equipeId: equipe || null, membreId: agent || null, inclureBloques: !excludeBlocked, groupement: vue }} />
+        </div>
       </div>
       <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
         <label className="text-xs text-slate-500">Indicateur
@@ -105,14 +122,20 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead><tr>
-              {['Zone', 'Agence', 'Collaborateur'].map(h => <th key={h} className="whitespace-nowrap border-b px-3 py-3 text-xs font-semibold text-slate-500">{h}</th>)}
+              {['Zone', 'Agence', parZone ? 'Collaborateurs affectés' : 'Collaborateur'].map(h => <th key={h} className="whitespace-nowrap border-b px-3 py-3 text-xs font-semibold text-slate-500">{h}</th>)}
               {['Objectif', 'Réalisé', 'Taux', 'Écart', 'Autres écarts', 'Régul.'].map(h => <th key={h} className="whitespace-nowrap border-b px-3 py-3 text-right text-xs font-semibold text-slate-500">{h}</th>)}
             </tr></thead>
             <tbody>
-              {rpc.data.lignes.map(l => <tr key={l.agent_id} className="border-b border-slate-100 hover:bg-slate-50">
-                <td className="px-3 py-3 text-xs text-slate-500">{l.zones?.length ? l.zones.join(', ') : <span className="text-amber-700">—</span>}</td>
-                <td className="px-3 py-3 text-xs">{l.agence_nom || '—'}</td>
-                <td className="px-3 py-3"><strong>{l.prenom} {l.nom}</strong></td>
+              {rpc.data.lignes.map(l => <tr key={parZone ? (l.zone_id ?? 'sans-zone') : l.agent_id} className={'border-b border-slate-100 hover:bg-slate-50' + (parZone && !l.zone_id ? ' bg-slate-50 italic' : '')}>
+                {parZone ? <>
+                  <td className="px-3 py-3"><strong>{l.zone_id ? `${l.zone_nom} #${l.zone_numero}` : 'Sans zone'}</strong>{!!l.nb_fiches && <span className="ml-2 text-xs text-slate-400">{l.nb_fiches} fiche(s)</span>}</td>
+                  <td className="px-3 py-3 text-xs">{l.agence_nom || '—'}</td>
+                  <td className="px-3 py-3 text-xs text-slate-600">{l.collaborateurs?.length ? l.collaborateurs.join(', ') : <span className="text-amber-700">Aucun</span>}</td>
+                </> : <>
+                  <td className="px-3 py-3 text-xs text-slate-500">{l.zones?.length ? l.zones.join(', ') : <span className="text-amber-700">—</span>}</td>
+                  <td className="px-3 py-3 text-xs">{l.agence_nom || '—'}</td>
+                  <td className="px-3 py-3"><strong>{l.prenom} {l.nom}</strong></td>
+                </>}
                 <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{fmt(l.objectif)}</td>
                 <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{fmt(l.realise)}</td>
                 <td className={'whitespace-nowrap px-3 py-3 text-right tabular-nums font-semibold ' + (l.taux === null ? 'text-slate-400' : l.taux >= 100 ? 'text-emerald-700' : 'text-blue-700')}>{taux(l.taux)}</td>
@@ -120,7 +143,7 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
                 <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{formatNumber(Number(l.autres_ecarts))} F</td>
                 <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{l.nb_regularisations}</td>
               </tr>)}
-              {rpc.data.lignes.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-sm text-slate-500">Aucun collaborateur pour cette sélection.</td></tr>}
+              {rpc.data.lignes.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-sm text-slate-500">{parZone ? 'Aucune zone pour cette sélection.' : 'Aucun collaborateur pour cette sélection.'}</td></tr>}
             </tbody>
             {rpc.data.lignes.length > 0 && <tfoot><tr className="border-t-2 border-slate-300 font-semibold">
               <td className="px-3 py-3">Total</td><td className="px-3 py-3" /><td className="px-3 py-3" />
@@ -132,7 +155,9 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
             </tr></tfoot>}
           </table>
         </div>
-        <p className="mt-4 text-xs text-slate-500">Objectif = somme des objectifs des zones de l’agent (mensuel). Réalisé = fiches validées du mois. « Autres écarts » = manquant/surplus restants SMART.</p>
+        <p className="mt-4 text-xs text-slate-500">{parZone
+          ? 'Objectif = objectif de la zone. Réalisé = fiches validées enregistrées dans la zone (zone figée à la saisie, même si l’agent a changé de zone depuis). « Sans zone » = fiches antérieures à l’enregistrement de la zone. « Autres écarts » = manquant + surplus restants.'
+          : 'Objectif = somme des objectifs des zones de l’agent. Réalisé = fiches validées de la période. « Autres écarts » = manquant + surplus restants.'}</p>
       </section>
     </>}
   </div>

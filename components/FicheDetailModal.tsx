@@ -1,6 +1,7 @@
 'use client'
 
 import EcartHistorique from './EcartHistorique'
+import { lignesEcart } from '@/lib/ecarts'
 
 interface FicheDetailModalProps {
   fiche: any
@@ -16,8 +17,7 @@ export default function FicheDetailModal({
 
   const smart = fiche.montant_smart ?? fiche.montant_mobilise ?? 0
   const caisse = fiche.montant_caisse ?? fiche.montant_rapporte ?? 0
-  const ecart = smart - caisse
-  const typeEcart = ecart > 0 ? 'manquant' : ecart < 0 ? 'surplus' : 'ok'
+  const lignes = lignesEcart(fiche)
   const totalDepots = (fiche.montant_depot_pe || 0) + (fiche.montant_depot_dat || 0) + (fiche.montant_depot_dav || 0)
 
   const statutColor = fiche.statut_validation === 'validee'
@@ -94,58 +94,52 @@ export default function FicheDetailModal({
               ))}
             </div>
 
-            {/* Écart */}
-            <div className="rounded-xl p-4"
-              style={{
-                backgroundColor: typeEcart === 'ok' ? '#F0FDF4'
-                  : fiche.manquant_regle ? '#F0FDF4'
-                  : typeEcart === 'manquant' ? '#FEF2F2' : '#EEF2FF',
-                border: `1px solid ${typeEcart === 'ok' ? '#BBF7D0'
-                  : fiche.manquant_regle ? '#BBF7D0'
-                  : typeEcart === 'manquant' ? '#FECACA' : '#C7D2FE'}`
-              }}>
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-medium"
-                    style={{
-                      color: typeEcart === 'ok' || fiche.manquant_regle ? '#166534'
-                        : typeEcart === 'manquant' ? '#991B1B' : '#2A4E94'
-                    }}>
-                    {typeEcart === 'ok' ? '✅ Aucun écart'
-                      : fiche.manquant_regle
-                        ? (typeEcart === 'manquant' ? '✅ Manquant réglé' : '✅ Surplus régularisé')
-                        : (typeEcart === 'manquant' ? '⚠️ Manquant non réglé' : '🔵 Surplus non régularisé')}
-                  </div>
-                  {typeEcart !== 'ok' && (
-                    <div className="font-bold text-xl mt-0.5"
-                      style={{
-                        color: fiche.manquant_regle ? '#166534'
-                          : typeEcart === 'manquant' ? '#E4322C' : '#2A4E94'
-                      }}>
-                      {typeEcart === 'manquant' ? '−' : '+'} {Math.abs(ecart).toLocaleString()} FCFA
-                    </div>
-                  )}
-                </div>
-                {fiche.manquant_regle_at && (
-                  <div className="text-xs text-right" style={{ color: '#818387' }}>
-                    Réglé le<br />{new Date(fiche.manquant_regle_at).toLocaleDateString('fr-FR')}
-                  </div>
-                )}
+            {/* Écarts saisis (fiche v2) : un bloc par type */}
+            {lignes.length === 0 ? (
+              <div className="rounded-xl p-4 text-xs font-medium"
+                style={{ backgroundColor: '#F0FDF4', border: '1px solid #BBF7D0', color: '#166534' }}>
+                ✅ Aucun écart
               </div>
-            </div>
+            ) : (
+              <div className="space-y-2">
+                {lignes.map(l => {
+                  const regle = l.restant === 0
+                  const manquant = l.type === 'manquant'
+                  return (
+                    <div key={l.type} className="rounded-xl p-4"
+                      style={{
+                        backgroundColor: regle ? '#F0FDF4' : manquant ? '#FEF2F2' : '#EEF2FF',
+                        border: `1px solid ${regle ? '#BBF7D0' : manquant ? '#FECACA' : '#C7D2FE'}`
+                      }}>
+                      <div className="text-xs font-medium"
+                        style={{ color: regle ? '#166534' : manquant ? '#991B1B' : '#2A4E94' }}>
+                        {regle
+                          ? (manquant ? '✅ Manquant réglé' : '✅ Surplus régularisé')
+                          : (manquant ? '⚠️ Manquant caisse non réglé' : '🔵 Surplus non régularisé')}
+                      </div>
+                      <div className="font-bold text-xl mt-0.5"
+                        style={{ color: regle ? '#166534' : manquant ? '#E4322C' : '#2A4E94' }}>
+                        {manquant ? '−' : '+'} {l.montant.toLocaleString()} FCFA
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </Section>
 
           {/* 💰 RÉGULARISATIONS */}
-          {typeEcart !== 'ok' && (
-            <Section titre="💰 RÉGULARISATIONS">
+          {lignes.map(l => (
+            <Section key={l.type} titre={lignes.length > 1 ? `💰 RÉGULARISATIONS · ${l.type === 'manquant' ? 'MANQUANT' : 'SURPLUS'}` : '💰 RÉGULARISATIONS'}>
               <EcartHistorique
                 ficheId={fiche.id}
-                ecartTotal={Math.abs(ecart)}
-                montantRegularise={fiche.montant_regularise || 0}
-                isManquant={typeEcart === 'manquant'}
+                ecartTotal={l.montant}
+                montantRegularise={l.regularise}
+                isManquant={l.type === 'manquant'}
+                type={lignes.length > 1 ? l.type : undefined}
               />
             </Section>
-          )}
+          ))}
 
           {/* 📊 ACTIVITÉS */}
           <Section titre="📊 ACTIVITÉS TERRAIN">
@@ -155,6 +149,7 @@ export default function FicheDetailModal({
                 { label: 'Adhésions', value: fiche.nb_adhesions || 0 },
                 { label: 'Lydé Cash', value: fiche.nb_abonnements_lyde_cash || 0 },
                 { label: 'Clients parcourus', value: fiche.nb_clients_parcourus || 0 },
+                ...(fiche.nb_clients_sous_pret != null ? [{ label: 'Clients sous prêt', value: fiche.nb_clients_sous_pret }] : []),
               ].map(k => (
                 <div key={k.label} className="rounded-xl p-3 text-center" style={{ backgroundColor: '#f8fafc' }}>
                   <div className="font-bold text-lg" style={{ color: '#2A4E94' }}>{k.value}</div>

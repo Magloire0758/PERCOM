@@ -8,7 +8,7 @@ import AgentInsights from '@/components/AgentInsights'
 import AgentZoneObjectives from '@/components/AgentZoneObjectives'
 import AgentExportButtons from '@/components/AgentExportButtons'
 import EcartHistorique from '@/components/EcartHistorique'   // ← AJOUTER
-import { getEcart, getRestant } from '@/lib/ecarts'
+import { getManquant, getRestant, getRestantManquant, getRestantSurplus, getSurplus, hasEcart, lignesEcart } from '@/lib/ecarts'
 import { fetchAllRows } from '@/lib/supabase-pagination'
 
 
@@ -146,7 +146,7 @@ export default function DashboardAgent() {
       supabase
         .from('fiches_journalieres')
         .select('*, reactivations(*), augmentations_mise(*), assurances_details(*)')
-        .eq('agent_id', agentId).eq('date', today).maybeSingle(),
+        .eq('agent_id', agentId).eq('date', today).order('heure_soumission', { ascending: true }).order('id').limit(1).maybeSingle(),
       fetchAllRows((from, to) => supabase
         .from('fiches_journalieres')
         .select('*, reactivations(*), augmentations_mise(*), assurances_details(*)')
@@ -286,12 +286,13 @@ export default function DashboardAgent() {
     return count
   })()
 
-  const ecartsListe = fiches.filter(f => f && getEcart(f) !== 0)
+  // Fiche v2 : manquant et surplus suivis par type (une fiche peut porter les deux).
+  const ecartsListe = fiches.filter(f => f && hasEcart(f))
   const ecartsNonRegles = ecartsListe.filter(f => getRestant(f) > 0)
-  const manquantsNonRegles = ecartsNonRegles.filter(f => getEcart(f) > 0)
-  const surplusNonRegles = ecartsNonRegles.filter(f => getEcart(f) < 0)
-  const totalManquants = manquantsNonRegles.reduce((s, f) => s + getRestant(f), 0)
-  const totalSurplus = surplusNonRegles.reduce((s, f) => s + getRestant(f), 0)
+  const manquantsNonRegles = ecartsNonRegles.filter(f => getRestantManquant(f) > 0)
+  const totalManquants = manquantsNonRegles.reduce((s, f) => s + getRestantManquant(f), 0)
+  const totalSurplus = ecartsNonRegles.reduce((s, f) => s + getRestantSurplus(f), 0)
+  const lignesEcarts = ecartsListe.flatMap(fiche => lignesEcart(fiche).map(ligne => ({ fiche, ligne })))
   const notifNonLues = notifications.filter(n => !n.lu).length
   const messagesNonLus = messages.filter(m => m.destinataire_id === agent?.id && !m.lu).length
 
@@ -579,6 +580,13 @@ export default function DashboardAgent() {
                   Remplir →
                 </button>
               )}
+              {ficheDuJour && mesZones.length > 1 && fiches.filter(f => f?.date === today).length < mesZones.length && (
+                <button onClick={() => router.push('/dashboard/agent/fiche')}
+                  className="px-4 py-2.5 rounded-xl text-sm font-semibold shrink-0"
+                  style={{ backgroundColor: 'white', color: '#2A4E94' }}>
+                  ＋ Autre zone
+                </button>
+              )}
             </div>
 
             {/* Bouton fiche antérieure */}
@@ -688,15 +696,15 @@ export default function DashboardAgent() {
                       style={{ backgroundColor: statutColor.bg, color: statutColor.color }}>
                       {statutColor.label}
                     </span>
-                    {getEcart(fiche) !== 0 && (
-                      <span className="text-xs px-2 py-0.5 rounded-full font-medium"
+                    {lignesEcart(fiche).map(l => (
+                      <span key={l.type} className="text-xs px-2 py-0.5 rounded-full font-medium"
                         style={{
-                          backgroundColor: fiche.manquant_regle ? '#DCFCE7' : getEcart(fiche) > 0 ? '#FEE2E2' : '#E0E7FF',
-                          color: fiche.manquant_regle ? '#166534' : getEcart(fiche) > 0 ? '#991B1B' : '#2A4E94'
+                          backgroundColor: l.restant === 0 ? '#DCFCE7' : l.type === 'manquant' ? '#FEE2E2' : '#E0E7FF',
+                          color: l.restant === 0 ? '#166534' : l.type === 'manquant' ? '#991B1B' : '#2A4E94'
                         }}>
-                        {fiche.manquant_regle ? '✅' : getEcart(fiche) > 0 ? '⚠️' : '🔵'} {Math.abs(getEcart(fiche)).toLocaleString()} F
+                        {l.restant === 0 ? '✅' : l.type === 'manquant' ? '⚠️' : '🔵'} {l.montant.toLocaleString()} F
                       </span>
-                    )}
+                    ))}
                   </div>
                 </div>
 
@@ -772,8 +780,8 @@ export default function DashboardAgent() {
             {/* Stats */}
             <div className="grid grid-cols-3 gap-3">
             {[
-                { label: 'Manquants restants', value: ecartsNonRegles.filter(f => getEcart(f) > 0).reduce((s, f) => s + getRestant(f), 0).toLocaleString() + ' F', color: '#991B1B', bg: '#FEF2F2' },
-                { label: 'Surplus restants', value: ecartsNonRegles.filter(f => getEcart(f) < 0).reduce((s, f) => s + getRestant(f), 0).toLocaleString() + ' F', color: '#2A4E94', bg: '#EEF2FF' },
+                { label: 'Manquants restants', value: totalManquants.toLocaleString() + ' F', color: '#991B1B', bg: '#FEF2F2' },
+                { label: 'Surplus restants', value: totalSurplus.toLocaleString() + ' F', color: '#2A4E94', bg: '#EEF2FF' },
                 { label: 'Régularisé', value: ecartsListe.reduce((s, f) => s + (f.montant_regularise || 0), 0).toLocaleString() + ' F', color: '#166534', bg: '#F0FDF4' },
               ].map(s => (
                 <div key={s.label} className="rounded-2xl p-4 text-center" style={{ backgroundColor: s.bg }}>
@@ -791,13 +799,12 @@ export default function DashboardAgent() {
               </div>
             ) : (
               <div className="space-y-3">
-                {ecartsListe.map(fiche => {
-                  const ecart = getEcart(fiche)
-                  const isManquant = ecart > 0
-                  const montant = Math.abs(ecart)
-                  const regle = fiche.manquant_regle
+                {lignesEcarts.map(({ fiche, ligne }) => {
+                  const isManquant = ligne.type === 'manquant'
+                  const montant = ligne.montant
+                  const regle = ligne.restant === 0
                   return (
-                    <div key={fiche.id} className="rounded-2xl p-4"
+                    <div key={`${fiche.id}-${ligne.type}`} className="rounded-2xl p-4"
                       style={{
                         backgroundColor: card,
                         border: `1px solid ${regle ? '#BBF7D0' : isManquant ? '#FECACA' : '#C7D2FE'}`
@@ -847,13 +854,14 @@ export default function DashboardAgent() {
                         <EcartHistorique
                           ficheId={fiche.id}
                           ecartTotal={montant}
-                          montantRegularise={fiche.montant_regularise || 0}
+                          montantRegularise={ligne.regularise}
                           isManquant={isManquant}
                           isDark={isDark}
+                          type={getManquant(fiche) > 0 && getSurplus(fiche) > 0 ? ligne.type : undefined}
                         />
                       </div>
 
-                      {!regle && getRestant(fiche) > 0 && (
+                      {!regle && (
                         <div className="mt-3 text-xs p-3 rounded-xl"
                           style={{
                             backgroundColor: isManquant ? '#FEF9C3' : '#EEF2FF',

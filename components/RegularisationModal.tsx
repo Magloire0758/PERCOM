@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { FicheAvecEcart, getEcart, getRestant } from '@/lib/ecarts'
+import { FicheAvecEcart, getManquant, getRestantManquant, getRestantSurplus, getSurplus } from '@/lib/ecarts'
 
 interface FicheRegularisable extends FicheAvecEcart {
   id: string
@@ -16,11 +16,13 @@ interface FicheRegularisable extends FicheAvecEcart {
 
 interface Props {
   fiche: FicheRegularisable
+  /** Type pré-sélectionné (fiche mixte), s'il reste quelque chose à régulariser sur ce type. */
+  typeInitial?: 'manquant' | 'surplus'
   onClose: () => void
   onSuccess: () => void
 }
 
-export default function RegularisationModal({ fiche, onClose, onSuccess }: Props) {
+export default function RegularisationModal({ fiche, typeInitial, onClose, onSuccess }: Props) {
   const [montant, setMontant] = useState('')
   const [commentaire, setCommentaire] = useState('')
   const [numeroCompte, setNumeroCompte] = useState('')
@@ -28,14 +30,21 @@ export default function RegularisationModal({ fiche, onClose, onSuccess }: Props
   const [file, setFile] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
   const [erreur, setErreur] = useState('')
+  // Fiche v2 : manquant et surplus peuvent coexister ; on régularise un type à la fois.
+  const restantManquant = getRestantManquant(fiche)
+  const restantSurplus = getRestantSurplus(fiche)
+  const deuxTypes = restantManquant > 0 && restantSurplus > 0
+  const [typeChoisi, setTypeChoisi] = useState<'manquant' | 'surplus'>(
+    typeInitial === 'surplus' && restantSurplus > 0 ? 'surplus'
+      : typeInitial === 'manquant' && restantManquant > 0 ? 'manquant'
+      : restantManquant > 0 || restantSurplus <= 0 ? 'manquant' : 'surplus')
 
   if (!fiche) return null
 
-  const ecart = getEcart(fiche)
-  const isManquant = ecart > 0
-  const ecartTotal = Math.abs(ecart)
-  const dejaRegularise = fiche.montant_regularise || 0
-  const restant = getRestant(fiche)
+  const isManquant = typeChoisi === 'manquant'
+  const ecartTotal = isManquant ? getManquant(fiche) : getSurplus(fiche)
+  const restant = isManquant ? restantManquant : restantSurplus
+  const dejaRegularise = Math.max(0, ecartTotal - restant)
 
   const montantNum = parseFloat(montant) || 0
   const nouveauRestant = restant - montantNum
@@ -71,7 +80,7 @@ export default function RegularisationModal({ fiche, onClose, onSuccess }: Props
     }
 
     // Appel de la fonction RPC
-    const { data, error } = await supabase.rpc('enregistrer_regularisation', {
+    const { data, error } = await supabase.rpc('enregistrer_regularisation_par_type', {
       p_fiche_id: fiche.id,
       p_montant: montantNum,
       p_commentaire: commentaire.trim(),
@@ -79,6 +88,7 @@ export default function RegularisationModal({ fiche, onClose, onSuccess }: Props
       p_piece_nom: pieceNom,
       p_numero_compte: isManquant ? null : numeroCompte.trim(),
       p_nom_client: isManquant ? null : nomClient.trim(),
+      p_type: typeChoisi,
     })
 
     if (error || !data?.ok) {
@@ -139,6 +149,31 @@ export default function RegularisationModal({ fiche, onClose, onSuccess }: Props
               ))}
             </div>
           </div>
+
+          {deuxTypes && (
+            <div>
+              <div className="text-xs font-semibold mb-1.5" style={{ color: '#1a1a2e' }}>
+                Cette fiche porte un manquant et un surplus — que régularisez-vous ?
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { t: 'manquant', label: 'Manquant', rest: restantManquant, bg: '#FEF2F2', fg: '#991B1B' },
+                  { t: 'surplus', label: 'Surplus', rest: restantSurplus, bg: '#EEF2FF', fg: '#2A4E94' },
+                ] as const).map(o => (
+                  <button key={o.t} type="button"
+                    onClick={() => { setTypeChoisi(o.t); setMontant(''); setErreur('') }}
+                    className="py-2 rounded-xl text-xs font-semibold border-2"
+                    style={{
+                      backgroundColor: typeChoisi === o.t ? o.bg : 'white',
+                      color: o.fg,
+                      borderColor: typeChoisi === o.t ? o.fg : '#e2e8f0',
+                    }}>
+                    {o.label} · {o.rest.toLocaleString()} F
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {erreur && (
             <div className="rounded-xl p-3 text-xs" style={{ backgroundColor: '#FEF2F2', color: '#991B1B' }}>

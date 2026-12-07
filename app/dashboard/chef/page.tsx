@@ -13,7 +13,7 @@ import { Home, Files, Users, ChartNoAxesCombined, Menu, Bell, Plus, ArrowRight }
 import FicheDetailModal from '@/components/FicheDetailModal'
 import RegularisationModal from '@/components/RegularisationModal'   // ← AJOUTER
 import EcartHistorique from '@/components/EcartHistorique'   
-import { getEcart, getRestant } from '@/lib/ecarts'
+import { getManquant, getRestant, getRestantManquant, getRestantSurplus, getSurplus, hasEcart, lignesEcart } from '@/lib/ecarts'
 import { fetchAllRows } from '@/lib/supabase-pagination'
 
 type ActiveTab = 'accueil' | 'fiches' | 'equipe' | 'manquants' | 'performance' | 'messages' | 'profil' | 'objectifs'
@@ -163,7 +163,7 @@ export default function DashboardChef() {
     const [ficheResult, historiqueResult] = await Promise.all([
       supabase.from('fiches_journalieres')
         .select('*, reactivations(*), augmentations_mise(*), assurances_details(*)')
-        .eq('agent_id', agentId).eq('date', today).maybeSingle(),
+        .eq('agent_id', agentId).eq('date', today).order('heure_soumission', { ascending: true }).order('id').limit(1).maybeSingle(),
       fetchAllRows((from, to) => supabase.from('fiches_journalieres')
         .select('*, reactivations(*), augmentations_mise(*), assurances_details(*)')
         .eq('agent_id', agentId).order('date', { ascending: false }).order('id', { ascending: false }).range(from, to)),
@@ -214,7 +214,7 @@ export default function DashboardChef() {
       .select('*, agents!fiches_journalieres_agent_id_fkey(nom, prenom, telephone, agences(nom))')
       .in('agent_id', ids).order('date', { ascending: false }).order('id').range(from, to))
     if (result.error) { setEcartsEquipe([]); setEquipeError(result.error.message); return }
-    setEcartsEquipe((result.data || []).filter(f => getEcart(f) !== 0))
+    setEcartsEquipe((result.data || []).filter(f => hasEcart(f)))
   }
 
   async function validerFicheChef(ficheId: string, statut: string, commentaire?: string) {
@@ -331,12 +331,15 @@ export default function DashboardChef() {
     redirectToLogin()
   }
 
-  const ecartsListe = fiches.filter(f => getEcart(f) !== 0)
+  // Fiche v2 : manquant et surplus suivis par type (une fiche peut porter les deux).
+  const ecartsListe = fiches.filter(f => hasEcart(f))
   const ecartsNonRegles = ecartsListe.filter(f => getRestant(f) > 0)
-  const manquantsNonRegles = ecartsNonRegles.filter(f => getEcart(f) > 0)
-  const surplusNonRegles = ecartsNonRegles.filter(f => getEcart(f) < 0)
-  const totalManquants = manquantsNonRegles.reduce((s, f) => s + getRestant(f), 0)
-  const totalSurplus = surplusNonRegles.reduce((s, f) => s + getRestant(f), 0)
+  const totalManquants = ecartsNonRegles.reduce((s, f) => s + getRestantManquant(f), 0)
+  const totalSurplus = ecartsNonRegles.reduce((s, f) => s + getRestantSurplus(f), 0)
+  const lignesEcarts = ecartsListe.flatMap(fiche => lignesEcart(fiche).map(ligne => ({ fiche, ligne })))
+  const lignesEquipe = ecartsEquipe.filter(f => f.agent_id !== agent?.id)
+    .flatMap(f => lignesEcart(f).map(ligne => ({ f, ligne })))
+  const ecartsMembresOuverts = ecartsEquipe.filter(f => f.agent_id !== agent?.id && getRestant(f) > 0)
 
   const notifNonLues = notifications.filter(n => !n.lu).length
   const messagesNonLus = messages.filter(m => m.destinataire_id === agent?.id && !m.lu).length
@@ -531,15 +534,15 @@ export default function DashboardChef() {
                         <div className="flex gap-1 flex-wrap">
                           <span className="text-xs px-2 py-0.5 rounded-full font-medium"
                             style={{ backgroundColor: statutColor.bg, color: statutColor.color }}>{statutColor.label}</span>
-                          {getEcart(fiche) !== 0 && (
-                            <span className="text-xs px-2 py-0.5 rounded-full font-medium"
+                          {lignesEcart(fiche).map(l => (
+                            <span key={l.type} className="text-xs px-2 py-0.5 rounded-full font-medium"
                               style={{
-                                backgroundColor: fiche.manquant_regle ? '#DCFCE7' : getEcart(fiche) > 0 ? '#FEE2E2' : '#E0E7FF',
-                                color: fiche.manquant_regle ? '#166534' : getEcart(fiche) > 0 ? '#991B1B' : '#2A4E94'
+                                backgroundColor: l.restant === 0 ? '#DCFCE7' : l.type === 'manquant' ? '#FEE2E2' : '#E0E7FF',
+                                color: l.restant === 0 ? '#166534' : l.type === 'manquant' ? '#991B1B' : '#2A4E94'
                               }}>
-                              {fiche.manquant_regle ? '✅' : getEcart(fiche) > 0 ? '⚠️' : '🔵'} {Math.abs(getEcart(fiche)).toLocaleString()} F
+                              {l.restant === 0 ? '✅' : l.type === 'manquant' ? '⚠️' : '🔵'} {l.montant.toLocaleString()} F
                             </span>
-                          )}
+                          ))}
                         </div>
                       </div>
                       <div className="grid grid-cols-3 gap-2 mb-3">
@@ -613,7 +616,7 @@ export default function DashboardChef() {
               {[
                 { label: 'Manquants', value: totalManquants.toLocaleString() + ' F', color: '#991B1B', bg: '#FEF2F2' },
                 { label: 'Surplus', value: totalSurplus.toLocaleString() + ' F', color: '#2A4E94', bg: '#EEF2FF' },
-                { label: 'Réglés', value: ecartsListe.filter(f => f.manquant_regle).length, color: '#166534', bg: '#F0FDF4' },
+                { label: 'Réglés', value: lignesEcarts.filter(({ ligne }) => ligne.restant === 0).length, color: '#166534', bg: '#F0FDF4' },
               ].map(s => (
                 <div key={s.label} className="rounded-2xl p-4 text-center" style={{ backgroundColor: s.bg }}>
                   <div className="font-bold text-base" style={{ color: s.color }}>{s.value}</div>
@@ -629,13 +632,12 @@ export default function DashboardChef() {
               </div>
             ) : (
               <div className="space-y-3">
-                {ecartsListe.map(fiche => {
-                  const ecart = getEcart(fiche)
-                  const isManquant = ecart > 0
-                  const montant = Math.abs(ecart)
-                  const regle = fiche.manquant_regle
+                {lignesEcarts.map(({ fiche, ligne }) => {
+                  const isManquant = ligne.type === 'manquant'
+                  const montant = ligne.montant
+                  const regle = ligne.restant === 0
                   return (
-                    <div key={fiche.id} className="rounded-2xl p-4"
+                    <div key={`${fiche.id}-${ligne.type}`} className="rounded-2xl p-4"
                       style={{ backgroundColor: card, border: `1px solid ${regle ? '#BBF7D0' : isManquant ? '#FECACA' : '#C7D2FE'}` }}>
                       <div className="flex items-start justify-between mb-3">
                         <div>
@@ -669,13 +671,13 @@ export default function DashboardChef() {
                           </div>
                         </div>
                       </div>
-                      {(fiche.montant_regularise || 0) > 0 && (
+                      {ligne.regularise > 0 && (
                         <div className="mt-2 text-xs" style={{ color: '#166534' }}>
-                          💰 {(fiche.montant_regularise || 0).toLocaleString()} F déjà régularisé — restant {Math.max(0, getRestant(fiche)).toLocaleString()} F
+                          💰 {ligne.regularise.toLocaleString()} F déjà régularisé — restant {ligne.restant.toLocaleString()} F
                         </div>
                       )}
 
-                      {getRestant(fiche) > 0 && (
+                      {ligne.restant > 0 && (
                         <button type="button"
                           onClick={() => { setRegulFiche(fiche); setShowRegulModal(true) }}
                           className="w-full mt-3 py-2.5 rounded-xl text-white text-xs font-semibold"
@@ -687,109 +689,6 @@ export default function DashboardChef() {
                   )
                 })}
 
-                {/* ── ÉCARTS DE L'ÉQUIPE ── */}
-            {ecartsEquipe.filter(f => f.agent_id !== agent?.id).length > 0 && (
-              <div className="pt-4 mt-4 border-t" style={{ borderColor: border }}>
-                <h2 className="text-sm font-bold mb-3" style={{ color: text }}>
-                  👥 Écarts de mon équipe
-                </h2>
-
-                {/* Stats équipe */}
-                {(() => {
-                  const ecartsMembres = ecartsEquipe.filter(f => f.agent_id !== agent?.id && !f.manquant_regle)
-                  const totalManq = ecartsMembres.filter(f => getEcart(f) > 0).reduce((s, f) => s + getRestant(f), 0)
-                  const totalSurp = ecartsMembres.filter(f => getEcart(f) < 0).reduce((s, f) => s + getRestant(f), 0)
-                  return (
-                    <div className="grid grid-cols-3 gap-2 mb-3">
-                      {[
-                        { label: 'Manquants', value: totalManq.toLocaleString() + ' F', color: '#991B1B', bg: '#FEF2F2' },
-                        { label: 'Surplus', value: totalSurp.toLocaleString() + ' F', color: '#2A4E94', bg: '#EEF2FF' },
-                        { label: 'À traiter', value: ecartsMembres.length, color: '#854D0E', bg: '#FEF9C3' },
-                      ].map(s => (
-                        <div key={s.label} className="rounded-2xl p-3 text-center" style={{ backgroundColor: s.bg }}>
-                          <div className="font-bold text-sm" style={{ color: s.color }}>{s.value}</div>
-                          <div className="text-xs mt-0.5" style={{ color: s.color }}>{s.label}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )
-                })()}
-
-                {/* Liste */}
-                <div className="space-y-3">
-                  {ecartsEquipe.filter(f => f.agent_id !== agent?.id).map(f => {
-                    const ec = getEcart(f)
-                    const isManq = ec > 0
-                    const restant = getRestant(f)
-                    const regle = f.manquant_regle
-                    const isOpen = selectedEcart?.id === f.id
-                    return (
-                      <div key={f.id} className="rounded-2xl overflow-hidden"
-                        style={{
-                          backgroundColor: card,
-                          border: `1px solid ${regle ? '#BBF7D0' : isManq ? '#FECACA' : '#C7D2FE'}`
-                        }}>
-                        <button type="button"
-                          onClick={() => setSelectedEcart(isOpen ? null : f)}
-                          className="w-full p-4 text-left">
-                          <div className="flex items-start justify-between mb-2">
-                            <div>
-                              <div className="font-semibold text-sm" style={{ color: text }}>
-                                {f.agents?.prenom} {f.agents?.nom}
-                              </div>
-                              <div className="text-xs mt-0.5" style={{ color: sub }}>
-                                {new Date(f.date).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' })}
-                              </div>
-                            </div>
-                            <div className="text-right">
-                              <div className="font-bold text-lg"
-                                style={{ color: regle ? '#166534' : isManq ? '#E4322C' : '#2A4E94' }}>
-                                {isManq ? '−' : '+'} {Math.max(0, restant).toLocaleString()} F
-                              </div>
-                              <span className="text-xs px-2 py-0.5 rounded-full font-medium"
-                                style={{
-                                  backgroundColor: regle ? '#DCFCE7' : isManq ? '#FEE2E2' : '#E0E7FF',
-                                  color: regle ? '#166534' : isManq ? '#991B1B' : '#2A4E94'
-                                }}>
-                                {regle ? '✅ Réglé' : isManq ? '⚠️ Manquant' : '🔵 Surplus'}
-                              </span>
-                            </div>
-                          </div>
-                          {(f.montant_regularise || 0) > 0 && (
-                            <div className="text-xs" style={{ color: '#166534' }}>
-                              💰 {(f.montant_regularise || 0).toLocaleString()} F déjà régularisé sur {Math.abs(ec).toLocaleString()} F
-                            </div>
-                          )}
-                          <div className="text-xs mt-2 text-right" style={{ color: sub }}>
-                            {isOpen ? '▲ Réduire' : '▼ Détails'}
-                          </div>
-                        </button>
-
-                        {isOpen && (
-                          <div className="border-t p-4" style={{ borderColor: border }}>
-                            <EcartHistorique
-                              ficheId={f.id}
-                              ecartTotal={Math.abs(ec)}
-                              montantRegularise={f.montant_regularise || 0}
-                              isManquant={isManq}
-                              isDark={isDark}
-                            />
-                            {restant > 0 && (
-                              <button type="button"
-                                onClick={() => { setRegulFiche(f); setShowRegulModal(true) }}
-                                className="w-full mt-3 py-3 rounded-xl text-white text-sm font-semibold"
-                                style={{ backgroundColor: '#2A4E94' }}>
-                                💰 Enregistrer une régularisation
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
               </div>
             )}
 
@@ -801,9 +700,9 @@ export default function DashboardChef() {
                 </h2>
 
                 {(() => {
-                  const ecartsMembres = ecartsEquipe.filter(f => f.agent_id !== agent?.id && !f.manquant_regle)
-                  const totalManq = ecartsMembres.filter(f => getEcart(f) > 0).reduce((s, f) => s + getRestant(f), 0)
-                  const totalSurp = ecartsMembres.filter(f => getEcart(f) < 0).reduce((s, f) => s + getRestant(f), 0)
+                  const ecartsMembres = ecartsMembresOuverts
+                  const totalManq = ecartsMembres.reduce((s, f) => s + getRestantManquant(f), 0)
+                  const totalSurp = ecartsMembres.reduce((s, f) => s + getRestantSurplus(f), 0)
                   return (
                     <div className="grid grid-cols-3 gap-2 mb-3">
                       {[
@@ -821,20 +720,20 @@ export default function DashboardChef() {
                 })()}
 
                 <div className="space-y-3">
-                  {ecartsEquipe.filter(f => f.agent_id !== agent?.id).map(f => {
-                    const ec = getEcart(f)
-                    const isManq = ec > 0
-                    const restant = getRestant(f)
-                    const regle = f.manquant_regle
-                    const isOpen = selectedEcart?.id === f.id
+                  {lignesEquipe.map(({ f, ligne }) => {
+                    const isManq = ligne.type === 'manquant'
+                    const restant = ligne.restant
+                    const regle = restant === 0
+                    const mixte = getManquant(f) > 0 && getSurplus(f) > 0
+                    const isOpen = selectedEcart?.id === f.id && selectedEcart?._type === ligne.type
                     return (
-                      <div key={f.id} className="rounded-2xl overflow-hidden"
+                      <div key={`${f.id}-${ligne.type}`} className="rounded-2xl overflow-hidden"
                         style={{
                           backgroundColor: card,
                           border: `1px solid ${regle ? '#BBF7D0' : isManq ? '#FECACA' : '#C7D2FE'}`
                         }}>
                         <button type="button"
-                          onClick={() => setSelectedEcart(isOpen ? null : f)}
+                          onClick={() => setSelectedEcart(isOpen ? null : { ...f, _type: ligne.type })}
                           className="w-full p-4 text-left">
                           <div className="flex items-start justify-between mb-2">
                             <div>
@@ -859,9 +758,9 @@ export default function DashboardChef() {
                               </span>
                             </div>
                           </div>
-                          {(f.montant_regularise || 0) > 0 && (
+                          {ligne.regularise > 0 && (
                             <div className="text-xs" style={{ color: '#166534' }}>
-                              💰 {(f.montant_regularise || 0).toLocaleString()} F déjà régularisé sur {Math.abs(ec).toLocaleString()} F
+                              💰 {ligne.regularise.toLocaleString()} F déjà régularisé sur {ligne.montant.toLocaleString()} F
                             </div>
                           )}
                           <div className="text-xs mt-2 text-right" style={{ color: sub }}>
@@ -873,10 +772,11 @@ export default function DashboardChef() {
                           <div className="border-t p-4" style={{ borderColor: border }}>
                             <EcartHistorique
                               ficheId={f.id}
-                              ecartTotal={Math.abs(ec)}
-                              montantRegularise={f.montant_regularise || 0}
+                              ecartTotal={ligne.montant}
+                              montantRegularise={ligne.regularise}
                               isManquant={isManq}
                               isDark={isDark}
+                              type={mixte ? ligne.type : undefined}
                             />
                             {restant > 0 && (
                               <button type="button"
@@ -1191,16 +1091,12 @@ export default function DashboardChef() {
                   Caisse {(validationFiche.montant_caisse ?? validationFiche.montant_rapporte ?? 0).toLocaleString()} F ·
                   {(validationFiche.comptes_ouverts_dat ?? validationFiche.comptes_ouverts ?? 0)} comptes DAT
                 </div>
-                {(() => {
-                  const e = getEcart(validationFiche)
-                  if (e === 0) return null
-                  return (
-                    <div className="text-xs mt-1 font-semibold"
-                      style={{ color: e > 0 ? '#991B1B' : '#2A4E94' }}>
-                      {e > 0 ? '⚠️ Manquant' : '🔵 Surplus'} : {Math.abs(e).toLocaleString()} F
-                    </div>
-                  )
-                })()}
+                {lignesEcart(validationFiche).map(l => (
+                  <div key={l.type} className="text-xs mt-1 font-semibold"
+                    style={{ color: l.type === 'manquant' ? '#991B1B' : '#2A4E94' }}>
+                    {l.type === 'manquant' ? '⚠️ Manquant' : '🔵 Surplus'} : {l.montant.toLocaleString()} F
+                  </div>
+                ))}
               </div>
 
               <div>

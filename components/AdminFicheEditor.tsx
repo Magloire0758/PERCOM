@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { assertRpc } from '@/lib/agent-reporting';
 import { networkButton as button, networkInput as input, networkPanel as panel } from './network-ui';
+import { chargerZonesAgent, type ZoneOption } from '@/lib/zones-agent';
 
 type Detail = Record<string, string | boolean>;
 type Agent = { id: string; nom: string; prenom: string; role: string };
 const empty = {
     date: new Date().toISOString().slice(0, 10), comptes_ouverts_dat: '', montant_smart: '', montant_caisse: '',
+    montant_surplus: '', montant_manquant: '', nb_clients_sous_pret: '',
     commission_jour: '', nb_clients_parcourus: '', nb_adhesions: '', nb_abonnements_lyde_cash: '',
     montant_depot_pe: '', montant_depot_dat: '', montant_depot_dav: '', observations: '', motif: '',
 };
@@ -25,7 +27,15 @@ export default function AdminFicheEditor({ ficheId = null, onCancel, onSuccess }
         { type_assurance: 'Honaméto', nb: '', montant: '' }, { type_assurance: 'Akofa', nb: '', montant: '' },
     ]);
     const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [error, setError] = useState('');
+    // Fiche v2 : zone figée (zones du collaborateur choisi). zoneInitiale = undefined en création.
+    const [zones, setZones] = useState<ZoneOption[]>([]), [zoneId, setZoneId] = useState('');
+    const [zoneInitiale, setZoneInitiale] = useState<string | null | undefined>(undefined);
     const lock = useRef(false);
+    useEffect(() => { let live = true; void chargerZonesAgent(agentId).then(list => {
+        if (!live) return;
+        setZones(list);
+        if (zoneInitiale === undefined) setZoneId(list.length === 1 ? list[0].id : '');
+    }); return () => { live = false; }; }, [agentId, zoneInitiale]);
     useEffect(() => { let live = true; async function load() {
         setLoading(true); setError('');
         const people = await supabase.from('agents').select('id,nom,prenom,role').in('role', ['agent', 'chef']).eq('actif', true).eq('statut', 'actif').order('nom').order('prenom');
@@ -39,9 +49,12 @@ export default function AdminFicheEditor({ ficheId = null, onCancel, onSuccess }
         if (result.error || !result.data) { setError('Fiche introuvable ou inaccessible.'); setLoading(false); return; }
         const f = result.data;
         setAgentId(String(f.agent_id || ''));
+        setZoneInitiale(f.zone_id ?? null); setZoneId(f.zone_id ?? '');
         setForm({
             date: String(f.date || ''), comptes_ouverts_dat: String(f.comptes_ouverts_dat ?? f.comptes_ouverts ?? ''),
             montant_smart: String(f.montant_smart ?? f.montant_mobilise ?? ''), montant_caisse: String(f.montant_caisse ?? f.montant_rapporte ?? ''),
+            montant_surplus: String(f.montant_surplus ?? ''), montant_manquant: String(f.montant_manquant ?? ''),
+            nb_clients_sous_pret: String(f.nb_clients_sous_pret ?? ''),
             commission_jour: String(f.commission_jour ?? ''), nb_clients_parcourus: String(f.nb_clients_parcourus ?? ''),
             nb_adhesions: String(f.nb_adhesions ?? ''), nb_abonnements_lyde_cash: String(f.nb_abonnements_lyde_cash ?? ''),
             montant_depot_pe: String(f.montant_depot_pe ?? ''), montant_depot_dat: String(f.montant_depot_dat ?? ''),
@@ -59,8 +72,13 @@ export default function AdminFicheEditor({ ficheId = null, onCancel, onSuccess }
     async function submit(event: React.FormEvent) {
         event.preventDefault(); if (lock.current) return; lock.current = true; setBusy(true); setError('');
         try {
+            // Écarts vides → le serveur les déduit de SMART − caisse ; zone envoyée en création ou si elle change.
+            const optionnel = (key: 'montant_surplus' | 'montant_manquant' | 'nb_clients_sous_pret') =>
+                form[key].trim() === '' ? {} : { [key]: number(form[key]) };
+            const zonePayload = zoneInitiale === undefined || zoneId !== (zoneInitiale ?? '') ? { zone_id: zoneId || null } : {};
             const payload = {
-                date: form.date, comptes_ouverts_dat: number(form.comptes_ouverts_dat), montant_smart: number(form.montant_smart),
+                date: form.date, ...zonePayload, ...optionnel('montant_surplus'), ...optionnel('montant_manquant'),
+                ...(form.nb_clients_sous_pret.trim() === '' && zoneInitiale === undefined ? {} : { nb_clients_sous_pret: form.nb_clients_sous_pret.trim() === '' ? null : number(form.nb_clients_sous_pret) }), comptes_ouverts_dat: number(form.comptes_ouverts_dat), montant_smart: number(form.montant_smart),
                 montant_caisse: number(form.montant_caisse), commission_jour: number(form.commission_jour),
                 nb_clients_parcourus: number(form.nb_clients_parcourus), nb_adhesions: number(form.nb_adhesions),
                 nb_abonnements_lyde_cash: number(form.nb_abonnements_lyde_cash), montant_depot_pe: number(form.montant_depot_pe),
@@ -79,8 +97,8 @@ export default function AdminFicheEditor({ ficheId = null, onCancel, onSuccess }
     if (loading) return <p role="status">Chargement de la fiche…</p>;
     return <form className="space-y-5" onSubmit={submit}><fieldset disabled={busy} className="space-y-5">
         {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</p>}
-        <section className={panel + ' space-y-4'}><div><h3 className="font-bold">Collaborateur et journée</h3><p className="mt-1 text-xs text-slate-500">Le propriétaire d’une fiche existante ne peut pas être changé.</p></div><div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">Collaborateur<select required disabled={Boolean(ficheId)} className={input} value={agentId} onChange={event => setAgentId(event.target.value)}><option value="">Choisir…</option>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.prenom} {agent.nom} · {agent.role === 'chef' ? 'Chef' : 'Agent'}</option>)}</select></label>{metric('date', 'Date', 'date')}</div></section>
-        <section className={panel}><h3 className="mb-4 font-bold">Collecte et activité</h3><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{metric('montant_smart', 'Montant SMART')}{metric('montant_caisse', 'Montant caisse')}{metric('commission_jour', 'Commission')}{metric('comptes_ouverts_dat', 'Comptes DAT ouverts')}{metric('nb_clients_parcourus', 'Clients parcourus')}{metric('nb_adhesions', 'Adhésions')}{metric('nb_abonnements_lyde_cash', 'Abonnements Lyde Cash')}{metric('montant_depot_pe', 'Dépôts PE')}{metric('montant_depot_dat', 'Dépôts DAT')}{metric('montant_depot_dav', 'Dépôts DAV')}</div><label className="mt-4 block text-sm">Observations<textarea className={input + ' min-h-24'} value={form.observations} onChange={event => set('observations', event.target.value)}/></label></section>
+        <section className={panel + ' space-y-4'}><div><h3 className="font-bold">Collaborateur et journée</h3><p className="mt-1 text-xs text-slate-500">Le propriétaire d’une fiche existante ne peut pas être changé.</p></div><div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">Collaborateur<select required disabled={Boolean(ficheId)} className={input} value={agentId} onChange={event => setAgentId(event.target.value)}><option value="">Choisir…</option>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.prenom} {agent.nom} · {agent.role === 'chef' ? 'Chef' : 'Agent'}</option>)}</select></label>{metric('date', 'Date', 'date')}<label className="block text-sm sm:col-span-2">Zone<select className={input} value={zoneId} onChange={event => setZoneId(event.target.value)} disabled={!agentId}><option value="">{zoneInitiale === null ? 'Sans zone (fiche antérieure)' : zones.length === 0 ? 'Sans zone (aucune zone affectée)' : 'Sans zone'}</option>{zoneInitiale && !zones.some(zone => zone.id === zoneInitiale) && <option value={zoneInitiale}>Zone non affectée actuellement</option>}{zones.map(zone => <option key={zone.id} value={zone.id}>{zone.label}</option>)}</select>{zones.length > 1 && <span className="mt-1 block text-xs text-slate-500">Collaborateur multizone : une fiche par zone et par jour.</span>}</label></div></section>
+        <section className={panel}><h3 className="mb-4 font-bold">Collecte et activité</h3><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{metric('montant_smart', 'Montant SMART')}{metric('montant_caisse', 'Montant caisse')}{metric('montant_surplus', 'Montant surplus')}{metric('montant_manquant', 'Manquant caisse')}{metric('commission_jour', 'Commission')}{metric('comptes_ouverts_dat', 'Comptes DAT ouverts')}{metric('nb_clients_parcourus', 'Clients parcourus')}{metric('nb_adhesions', 'Adhésions')}{metric('nb_abonnements_lyde_cash', 'Abonnements Lyde Cash')}{metric('nb_clients_sous_pret', 'Clients sous prêt')}{metric('montant_depot_pe', 'Dépôts PE')}{metric('montant_depot_dat', 'Dépôts DAT')}{metric('montant_depot_dav', 'Dépôts DAV')}</div><p className="mt-3 text-xs text-slate-500">Surplus / manquant laissés vides : déduits de SMART − caisse.</p><label className="mt-4 block text-sm">Observations<textarea className={input + ' min-h-24'} value={form.observations} onChange={event => set('observations', event.target.value)}/></label></section>
         <Details title="Réactivations" rows={reactivations} setRows={setReactivations} add={() => setReactivations(rows => [...rows, { n_client: '', nom_prenom: '', produit: 'TONTINE', mise: '', nouvelle_mise: '', montant_cotise: '', reactif: true, commentaire: '' }])} fields={[['n_client', 'N° client'], ['nom_prenom', 'Nom et prénom'], ['produit', 'Produit'], ['mise', 'Mise'], ['nouvelle_mise', 'Nouvelle mise'], ['montant_cotise', 'Montant cotisé'], ['commentaire', 'Commentaire']]} change={change}/>
         <Details title="Augmentations de mise" rows={augmentations} setRows={setAugmentations} add={() => setAugmentations(rows => [...rows, { nom_client: '', ancienne_mise: '', nouvelle_mise: '', motif: 'EPARGNE' }])} fields={[['nom_client', 'Client'], ['ancienne_mise', 'Ancienne mise'], ['nouvelle_mise', 'Nouvelle mise'], ['motif', 'Motif']]} change={change}/>
         <section className={panel}><h3 className="mb-4 font-bold">Assurances</h3><div className="grid gap-3 sm:grid-cols-2">{assurances.map((row, index) => <article key={String(row.type_assurance)} className="rounded-xl border p-4"><strong>{String(row.type_assurance)}</strong><div className="mt-3 grid grid-cols-2 gap-3"><label className="text-sm">Nombre<input min="0" type="number" className={input} value={String(row.nb)} onChange={event => change(setAssurances, index, 'nb', event.target.value)}/></label><label className="text-sm">Montant<input min="0" step="any" type="number" className={input} value={String(row.montant)} onChange={event => change(setAssurances, index, 'montant', event.target.value)}/></label></div></article>)}</div></section>
