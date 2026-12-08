@@ -38,10 +38,14 @@ export function intervalModel(report: IntervalReport, statistics?: { comparison:
 export function dailyModel(report: DailyReport): ExportModel {
   const h = report.entete
   const model = base('Fiche de rapport journalier', h.agent, formatDate(h.date), h.statut === 'validee' ? 'OFFICIEL — fiche validée' : `BROUILLON — ${statusLabels[h.statut]}`)
-  const labels: Record<string, string> = { smart: 'SMART', caisse: 'Caisse', ecart_initial: 'Écart net (manquant − surplus)', type_ecart: 'Nature de l’écart', regularise: 'Régularisé', restant: 'Manquant restant', surplus_restant: 'Surplus restant', commission: 'Commission', comptes_dat: 'Comptes DAT', comptes_actives: 'Comptes activés', clients_parcourus: 'Clients parcourus', adhesions: 'Adhésions', lyde_cash: 'Lydé Cash', depot_pe: 'Dépôt PE', depot_dat: 'Dépôt DAT', depot_dav: 'Dépôt DAV' }
+  const labels: Record<string, string> = { smart: 'SMART', caisse: 'Caisse', manquant: 'Manquant caisse (saisi)', surplus: 'Surplus (saisi)', ecart_initial: 'Écart net (manquant − surplus)', type_ecart: 'Nature de l’écart', regularise: 'Régularisé', restant: 'Manquant restant', surplus_restant: 'Surplus restant', commission: 'Commission', comptes_dat: 'Comptes DAT', comptes_actives: 'Comptes activés', clients_parcourus: 'Clients parcourus', clients_sous_pret: 'Total clients sous prêt', clients_sous_pret_parcourus: 'Clients sous prêt parcourus', adhesions: 'Adhésions', lyde_cash: 'Lydé Cash', depot_pe: 'Dépôt PE', depot_dat: 'Dépôt DAT', depot_dav: 'Dépôt DAV' }
+  // jsonb ne conserve pas l'ordre des clés : on suit l'ordre des libellés, clés inconnues en fin.
+  const ordre = Object.keys(labels)
+  const rang = (key: string) => { const i = ordre.indexOf(key); return i < 0 ? ordre.length : i }
+  const ordonner = (row: ReportRow) => Object.entries(row).sort(([a], [b]) => rang(a) - rang(b))
   model.sections.push({ title: 'Synthèse', columns: summaryColumns, rows: [
-    ...Object.entries(report.montants).map(([key, value]) => ({ label: labels[key] || key, value: key === 'type_ecart' ? (NATURE_ECART[String(value)] ?? value) : value, unit: key === 'type_ecart' ? '' : 'FCFA' })),
-    ...Object.entries(report.activite).map(([key, value]) => ({ label: labels[key] || key, value, unit: key.startsWith('depot_') ? 'FCFA' : 'Nombre' })),
+    ...ordonner(report.montants).map(([key, value]) => ({ label: labels[key] || key, value: key === 'type_ecart' ? (NATURE_ECART[String(value)] ?? value) : value, unit: key === 'type_ecart' ? '' : 'FCFA' })),
+    ...ordonner(report.activite).map(([key, value]) => ({ label: labels[key] || key, value, unit: key.startsWith('depot_') ? 'FCFA' : 'Nombre' })),
   ] })
   model.sections.push({ title: 'Informations', columns: cols([['label','Rubrique'], ['value','Valeur']]), rows: [
     { label: 'Agence actuelle', value: h.agence }, { label: 'Équipe de la fiche', value: h.equipe }, { label: 'Zone', value: h.zone },

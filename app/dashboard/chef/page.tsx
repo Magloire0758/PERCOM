@@ -469,6 +469,8 @@ export default function DashboardChef() {
             <p className="mt-2 text-sm text-blue-200">Pilotez votre journée et accompagnez votre équipe.</p>
             <div className="mt-6 flex flex-wrap gap-3">
               <button type="button" onClick={() => ficheDuJour ? setActiveTab('fiches') : router.push('/dashboard/agent/fiche')} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-blue-950"><Plus size={18} />{ficheDuJour ? 'Voir ma fiche du jour' : 'Saisir ma fiche du jour'}</button>
+              {/* Chef : une fiche par zone et par jour, sur toutes les zones de son agence. */}
+              {ficheDuJour && <button type="button" onClick={() => router.push('/dashboard/agent/fiche')} className="inline-flex items-center gap-2 rounded-xl border border-blue-500 px-4 py-3 text-sm font-semibold"><Plus size={18} />Fiche d’une autre zone</button>}
               <button type="button" onClick={() => setShowDatePicker(true)} className="rounded-xl border border-blue-500 px-4 py-3 text-sm font-semibold">Saisir une date antérieure</button>
             </div>
           </section>

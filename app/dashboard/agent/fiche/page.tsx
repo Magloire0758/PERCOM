@@ -489,7 +489,7 @@ export default function FicheJournaliere() {
                 </select>
                 {zones.length > 1 && (
                   <p className="text-xs mt-2" style={{ color: '#818387' }}>
-                    Vous couvrez plusieurs zones : saisissez une fiche par zone travaillée.
+                    Une fiche par zone et par jour : saisissez une fiche pour chaque zone travaillée.
                   </p>
                 )}
               </>
