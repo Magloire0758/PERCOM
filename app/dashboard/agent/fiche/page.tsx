@@ -73,6 +73,7 @@ export default function FicheJournaliere() {
     nb_adhesions: '',
     nb_abonnements_lyde_cash: '',
     nb_clients_sous_pret: '',
+    nb_clients_sous_pret_parcourus: '',
     montant_depot_pe: '',
     montant_depot_dat: '',
     montant_depot_dav: '',
@@ -102,6 +103,9 @@ export default function FicheJournaliere() {
   // Calculs
   const montantSmart = parseFloat(form.montant_smart) || 0
   const montantCaisse = parseFloat(form.montant_caisse) || 0
+  const entierOuNull = (v: string) => v.trim() === '' ? null : parseInt(v) || 0
+  const sousPretTotal = entierOuNull(form.nb_clients_sous_pret)
+  const sousPretParcourus = entierOuNull(form.nb_clients_sous_pret_parcourus)
   const difference = montantSmart - montantCaisse
   const montantManquant = parseFloat(form.montant_manquant) || 0
   const montantSurplus = parseFloat(form.montant_surplus) || 0
@@ -165,6 +169,7 @@ export default function FicheJournaliere() {
         nb_adhesions: String(f.nb_adhesions ?? ''),
         nb_abonnements_lyde_cash: String(f.nb_abonnements_lyde_cash ?? ''),
         nb_clients_sous_pret: String(f.nb_clients_sous_pret ?? ''),
+        nb_clients_sous_pret_parcourus: String(f.nb_clients_sous_pret_parcourus ?? ''),
         montant_depot_pe: String(f.montant_depot_pe ?? ''),
         montant_depot_dat: String(f.montant_depot_dat ?? ''),
         montant_depot_dav: String(f.montant_depot_dav ?? ''),
@@ -275,6 +280,10 @@ export default function FicheJournaliere() {
       alert('Choisissez la zone concernée par cette fiche.')
       return
     }
+    if (sousPretTotal !== null && sousPretParcourus !== null && sousPretParcourus > sousPretTotal) {
+      alert('Les clients sous prêt parcourus ne peuvent pas dépasser le total des clients sous prêt.')
+      return
+    }
     setLoading(true)
 
     // zone_id : envoyé à la création ; en modification seulement s'il change (fiches historiques sans zone).
@@ -290,7 +299,8 @@ export default function FicheJournaliere() {
       montant_caisse: montantCaisse,
       montant_manquant: montantManquant,
       montant_surplus: montantSurplus,
-      nb_clients_sous_pret: form.nb_clients_sous_pret.trim() === '' ? null : parseInt(form.nb_clients_sous_pret) || 0,
+      nb_clients_sous_pret: sousPretTotal,
+      nb_clients_sous_pret_parcourus: sousPretParcourus,
       commission_jour: parseFloat(form.commission_jour) || 0,
       nb_clients_parcourus: parseInt(form.nb_clients_parcourus) || 0,
       nb_adhesions: parseInt(form.nb_adhesions) || 0,
@@ -553,8 +563,10 @@ export default function FicheJournaliere() {
                 onChange={v => setForm(p => ({ ...p, nb_adhesions: v }))} type="number" placeholder="0" />
               <Field label="Nb abonnements Lydé Cash" value={form.nb_abonnements_lyde_cash}
                 onChange={v => setForm(p => ({ ...p, nb_abonnements_lyde_cash: v }))} type="number" placeholder="0" />
-              <Field label="Nb clients sous prêt" value={form.nb_clients_sous_pret}
+              <Field label="Nb total clients sous prêt" value={form.nb_clients_sous_pret}
                 onChange={v => setForm(p => ({ ...p, nb_clients_sous_pret: v }))} type="number" placeholder="0" />
+              <Field label="Nb clients sous prêt parcourus" value={form.nb_clients_sous_pret_parcourus}
+                onChange={v => setForm(p => ({ ...p, nb_clients_sous_pret_parcourus: v }))} type="number" placeholder="0" />
             </div>
           </SectionCard>
 
@@ -750,7 +762,7 @@ export default function FicheJournaliere() {
                 { label: '⚠️ Manquant caisse', value: montantManquant.toLocaleString() + ' F', color: montantManquant > 0 ? '#991B1B' : '#166534' },
                 { label: '🔵 Surplus', value: montantSurplus.toLocaleString() + ' F', color: montantSurplus > 0 ? '#2A4E94' : '#166534' },
                 { label: 'Zone', value: libelleZone(zoneId || null), color: '#1a1a2e' },
-                { label: 'Clients sous prêt', value: form.nb_clients_sous_pret || '0', color: '#2A4E94' },
+                { label: 'Clients sous prêt', value: `${form.nb_clients_sous_pret_parcourus || '0'} / ${form.nb_clients_sous_pret || '0'}`, color: sousPretTotal !== null && sousPretParcourus !== null && sousPretParcourus > sousPretTotal ? '#991B1B' : '#2A4E94' },
                 { label: 'Commission', value: (parseFloat(form.commission_jour) || 0).toLocaleString() + ' F', color: '#854D0E' },
                 { label: 'Comptes DAT', value: form.comptes_ouverts_dat || '0', color: '#2A4E94' },
                 { label: 'Adhésions', value: form.nb_adhesions || '0', color: '#2A4E94' },

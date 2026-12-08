@@ -128,7 +128,8 @@ export default function FicheDetail({
             { label: 'Adhésions', value: fiche.nb_adhesions || 0 },
             { label: 'Lydé Cash', value: fiche.nb_abonnements_lyde_cash || 0 },
             { label: 'Clients parcourus', value: fiche.nb_clients_parcourus || 0 },
-            ...(fiche.nb_clients_sous_pret != null ? [{ label: 'Clients sous prêt', value: fiche.nb_clients_sous_pret }] : []),
+            ...(fiche.nb_clients_sous_pret != null ? [{ label: 'Total sous prêt', value: fiche.nb_clients_sous_pret }] : []),
+            ...(fiche.nb_clients_sous_pret_parcourus != null ? [{ label: 'Sous prêt parcourus', value: fiche.nb_clients_sous_pret_parcourus }] : []),
             { label: 'Réactivations', value: fiche.reactivations?.length || 0 },
             { label: 'Augm. mise', value: fiche.augmentations_mise?.length || 0 },
           ].map(k => (

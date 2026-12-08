@@ -149,7 +149,8 @@ export default function FicheDetailModal({
                 { label: 'Adhésions', value: fiche.nb_adhesions || 0 },
                 { label: 'Lydé Cash', value: fiche.nb_abonnements_lyde_cash || 0 },
                 { label: 'Clients parcourus', value: fiche.nb_clients_parcourus || 0 },
-                ...(fiche.nb_clients_sous_pret != null ? [{ label: 'Clients sous prêt', value: fiche.nb_clients_sous_pret }] : []),
+                ...(fiche.nb_clients_sous_pret != null ? [{ label: 'Total sous prêt', value: fiche.nb_clients_sous_pret }] : []),
+            ...(fiche.nb_clients_sous_pret_parcourus != null ? [{ label: 'Sous prêt parcourus', value: fiche.nb_clients_sous_pret_parcourus }] : []),
               ].map(k => (
                 <div key={k.label} className="rounded-xl p-3 text-center" style={{ backgroundColor: '#f8fafc' }}>
                   <div className="font-bold text-lg" style={{ color: '#2A4E94' }}>{k.value}</div>
