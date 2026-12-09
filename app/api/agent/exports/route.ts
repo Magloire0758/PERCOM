@@ -4,8 +4,8 @@ import { networkModel, networkArgs, validNetworkFilters, NO_ATTACHMENT, type Net
 import { teamModel, type TeamReport } from '@/lib/team-reporting'
 import { agencyModel, type AgencyReport } from '@/lib/agency-reporting'
 import { createClient } from '@supabase/supabase-js'
-import { assertRpc, checkReport, METRICS, STATUTS, todayLome, validPeriod, type Comparison, type DailyReport, type IntervalReport, type Objectives, type Regularity, type Statut } from '@/lib/agent-reporting'
-import { dailyModel, intervalModel, type ExportModel } from '@/lib/agent-export-model'
+import { assertRpc, checkReport, METRICS, STATUTS, todayLome, validPeriod, type Comparison, type DailyReport, type IntervalReport, type Objectives, type Regularity, type ReportRow, type Statut } from '@/lib/agent-reporting'
+import { dailyModel, intervalModel, type ExportModel, type Section } from '@/lib/agent-export-model'
 import { renderAgentExcel, renderAgentPdf } from '@/lib/agent-export-render'
 
 export const runtime = 'nodejs'
@@ -57,29 +57,54 @@ async function exportRequest(request: Request) {
       if (body.groupement !== undefined && !['collaborateur', 'zone'].includes(body.groupement)) return fail('Vue invalide.', 400)
       const parZone = body.groupement === 'zone'
       const result = await client.rpc('objectifs_tableau_bord_zone', { p_champ: body.champ, p_periodicite: body.periodicite, p_date_reference: body.dateReference, p_agence_id: body.agenceId || null, p_equipe_id: body.equipeId || null, p_agent_id: body.membreId || null, p_inclure_bloques: body.inclureBloques !== false, p_statuts: ['validee'], ...(parZone ? { p_groupement: 'zone' } : {}) })
-      type Ligne = { prenom?: string; nom?: string; zones?: string[]; zone_id?: string | null; zone_nom?: string; zone_numero?: number | null; collaborateurs?: string[]; agence_nom: string | null; objectif: number; realise: number; taux: number | null; ecart: number; autres_ecarts: number; nb_regularisations: number }
+      type Intervenant = { prenom: string; nom: string; realise: number; part: number | null }
+      type Contribution = { zone_nom: string; zone_numero: number | null; realise: number; part: number | null; realise_zone: number; objectif_zone: number; taux_zone: number | null }
+      type Ligne = { prenom?: string; nom?: string; zones?: string[]; zone_id?: string | null; zone_nom?: string; zone_numero?: number | null; collaborateurs?: string[]; intervenants?: Intervenant[]; contributions?: Contribution[]; agence_nom: string | null; objectif: number; realise: number; taux: number | null; ecart: number; autres_ecarts: number; nb_regularisations: number }
       const data = assertRpc<{ ok: true; lignes: Ligne[]; total: { objectif: number; realise: number; ecart: number; taux: number | null } }>(result.data, result.error)
       const [label, money] = indicators[body.champ]
-      const rows = data.lignes.map(l => ({
-        zone: parZone ? (l.zone_id ? `${l.zone_nom} #${l.zone_numero}` : 'Sans zone') : (l.zones || []).join(', '),
-        agence: l.agence_nom || '',
-        collaborateur: parZone ? (l.collaborateurs || []).join(', ') : `${l.prenom} ${l.nom}`.trim(),
-        objectif: l.objectif, realise: l.realise, taux: l.taux, ecart: l.ecart, autres_ecarts: l.autres_ecarts, nb_regularisations: l.nb_regularisations,
-      }))
-      rows.push({ zone: '', agence: '', collaborateur: 'TOTAL', objectif: data.total.objectif, realise: data.total.realise, taux: data.total.taux, ecart: data.total.ecart, autres_ecarts: null as unknown as number, nb_regularisations: null as unknown as number })
       const perLabel = body.periodicite === 'journalier' ? `Jour ${body.dateReference}` : body.periodicite === 'annuel' ? `Année ${body.dateReference.slice(0, 4)}` : `Mois ${body.dateReference.slice(0, 7)}`
+      const pct = (v: number | null | undefined) => v === null || v === undefined ? '—' : `${String(v).replace('.', ',')} %`
+      // Objectifs O1 : pas d'objectif individuel. Vue collaborateur = contributions aux zones (si la RPC les fournit).
+      const contributionsView = !parZone && data.lignes.some(l => Array.isArray(l.contributions))
+      let section: Section
+      if (contributionsView) {
+        const rows: ReportRow[] = []
+        for (const l of data.lignes) {
+          const nom = `${l.prenom} ${l.nom}`.trim()
+          const contributions = l.contributions || []
+          if (!contributions.length) rows.push({ collaborateur: nom, agence: l.agence_nom || '', zone: 'Aucune fiche en zone', realise: l.realise, part: null, realise_zone: null, objectif_zone: null, taux_zone: null })
+          for (const c of contributions) rows.push({ collaborateur: nom, agence: l.agence_nom || '', zone: `${c.zone_nom} #${c.zone_numero ?? ''}`.trim(), realise: c.realise, part: pct(c.part), realise_zone: c.realise_zone, objectif_zone: c.objectif_zone, taux_zone: c.taux_zone })
+        }
+        section = { title: 'Contribution des collaborateurs aux zones', columns: [
+          { key: 'collaborateur', label: 'Collaborateur' }, { key: 'agence', label: 'Agence' }, { key: 'zone', label: 'Zone' },
+          { key: 'realise', label: 'Réalisé du collaborateur', money }, { key: 'part', label: 'Part dans la zone' },
+          { key: 'realise_zone', label: 'Réalisé de la zone', money }, { key: 'objectif_zone', label: 'Objectif de la zone', money }, { key: 'taux_zone', label: 'Taux zone (%)' },
+        ], rows }
+      } else {
+        const rows = data.lignes.map(l => ({
+          zone: parZone ? (l.zone_id ? `${l.zone_nom} #${l.zone_numero}` : 'Sans zone') : (l.zones || []).join(', '),
+          agence: l.agence_nom || '',
+          collaborateur: parZone
+            ? (l.intervenants ? l.intervenants.map(i => `${i.prenom} ${i.nom} (${pct(i.part)})`).join(', ') : (l.collaborateurs || []).join(', '))
+            : `${l.prenom} ${l.nom}`.trim(),
+          objectif: l.objectif, realise: l.realise, taux: l.taux, ecart: l.ecart, autres_ecarts: l.autres_ecarts, nb_regularisations: l.nb_regularisations,
+        }))
+        rows.push({ zone: '', agence: '', collaborateur: 'TOTAL', objectif: data.total.objectif, realise: data.total.realise, taux: data.total.taux, ecart: data.total.ecart, autres_ecarts: null as unknown as number, nb_regularisations: null as unknown as number })
+        const withIntervenants = parZone && data.lignes.some(l => Array.isArray(l.intervenants))
+        section = { title: parZone ? 'Réalisation par zone' : 'Réalisation par collaborateur', columns: [
+          { key: 'zone', label: 'Zone' }, { key: 'agence', label: 'Agence' }, { key: 'collaborateur', label: parZone ? (withIntervenants ? 'Intervenants (part du réalisé)' : 'Collaborateurs affectés') : 'Collaborateur' },
+          { key: 'objectif', label: 'Objectif', money }, { key: 'realise', label: 'Réalisé', money }, { key: 'taux', label: 'Taux (%)' },
+          { key: 'ecart', label: 'Écart', money }, { key: 'autres_ecarts', label: 'Autres écarts', money: true }, { key: 'nb_regularisations', label: 'Régul.' },
+        ], rows }
+      }
       model = {
         title: 'Tableau de bord des objectifs — ' + label,
         agent: 'Pilotage des objectifs par zone',
         period: perLabel,
         status: 'OFFICIEL — fiches validées',
         generated: new Date().toLocaleString('fr-FR', { timeZone: 'Africa/Lome' }),
-        scope: [{ label: 'Indicateur', value: label }, { label: 'Vue', value: parZone ? 'Par zone (zone figée à la saisie)' : 'Par collaborateur' }, { label: 'Période', value: perLabel }, { label: 'Comptes bloqués', value: body.inclureBloques === false ? 'Exclus' : 'Inclus' }, { label: 'Données', value: 'Fiches validées' }],
-        sections: [{ title: parZone ? 'Réalisation par zone' : 'Réalisation par collaborateur', columns: [
-          { key: 'zone', label: 'Zone' }, { key: 'agence', label: 'Agence' }, { key: 'collaborateur', label: parZone ? 'Collaborateurs affectés' : 'Collaborateur' },
-          { key: 'objectif', label: 'Objectif', money }, { key: 'realise', label: 'Réalisé', money }, { key: 'taux', label: 'Taux (%)' },
-          { key: 'ecart', label: 'Écart', money }, { key: 'autres_ecarts', label: 'Autres écarts', money: true }, { key: 'nb_regularisations', label: 'Régul.' },
-        ], rows }],
+        scope: [{ label: 'Indicateur', value: label }, { label: 'Vue', value: parZone ? 'Par zone (zone figée à la saisie)' : 'Par collaborateur' }, { label: 'Période', value: perLabel }, { label: 'Objectifs', value: 'Objectif en vigueur sur la période' }, { label: 'Comptes bloqués', value: body.inclureBloques === false ? 'Exclus' : 'Inclus' }, { label: 'Données', value: 'Fiches validées' }],
+        sections: [section],
       }
       suffix = body.periodicite === 'journalier' ? body.dateReference : body.periodicite === 'annuel' ? body.dateReference.slice(0, 4) : body.dateReference.slice(0, 7)
     } else {

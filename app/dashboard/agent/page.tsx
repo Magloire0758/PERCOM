@@ -611,7 +611,7 @@ export default function DashboardAgent() {
               <span className="text-lg" style={{ color: sub }}>→</span>
             </button>
 
-            <AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="home" isDark={isDark} />
+            <AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="home" isDark={isDark} sansObjectifs />
 
             {ficheDuJour && <div className="rounded-2xl p-4 space-y-2" style={{ backgroundColor: card, color: text }}>
               <h2 className="font-bold text-sm">Rapport du jour</h2>
@@ -883,7 +883,7 @@ export default function DashboardAgent() {
           </div>
         )}
 
-        {activeTab === 'performance' && <div className="space-y-5"><AgentZoneObjectives agentId={agent.id} isDark={isDark} /><AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="stats" isDark={isDark} /></div>}
+        {activeTab === 'performance' && <div className="space-y-5"><AgentZoneObjectives agentId={agent.id} isDark={isDark} /><AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="stats" isDark={isDark} sansObjectifs /></div>}
 
         {/* ════ MESSAGES ════ */}
         {activeTab === 'messages' && (
