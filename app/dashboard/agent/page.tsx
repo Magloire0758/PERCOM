@@ -10,6 +10,7 @@ import AgentExportButtons from '@/components/AgentExportButtons'
 import EcartHistorique from '@/components/EcartHistorique'   // ← AJOUTER
 import { getManquant, getRestant, getRestantManquant, getRestantSurplus, getSurplus, hasEcart, lignesEcart } from '@/lib/ecarts'
 import { fetchAllRows } from '@/lib/supabase-pagination'
+import { chargerZonesAgent } from '@/lib/zones-agent'
 
 
 
@@ -187,12 +188,14 @@ export default function DashboardAgent() {
     }
   }
 
+  // Via la RPC zones_pour_fiche : la jointure directe sur zones est filtrée par RLS pour un agent.
   async function loadMesZones(agentId: string) {
-    const { data } = await supabase
-      .from('agent_zones')
-      .select('zone_id, zones(id, numero, nom, agences(nom))')
-      .eq('agent_id', agentId)
-    setMesZones(data || [])
+    const zones = await chargerZonesAgent(agentId)
+    setMesZones(zones.map(z => ({ zone_id: z.id, label: z.label })))
+  }
+  const zoneCourte = (zoneId?: string | null) => {
+    const z = zoneId ? mesZones.find(az => az.zone_id === zoneId) : null
+    return z ? String(z.label).split(' · ')[0] : null
   }
 
   async function marquerNotifsLues() {
@@ -487,7 +490,7 @@ export default function DashboardAgent() {
           <span key={az.zone_id}
             className="text-xs px-2 py-0.5 rounded-full font-semibold"
             style={{ backgroundColor: '#F0FDF4', color: '#166534' }}>
-            Z{az.zones?.numero}
+            {String(az.label).split(' · ')[0]}
           </span>
         ))}
       </div>
@@ -688,7 +691,7 @@ export default function DashboardAgent() {
                       {new Date(fiche.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
                     </div>
                     <div className="text-xs mt-0.5" style={{ color: sub }}>
-                      SMART {(fiche.montant_smart ?? fiche.montant_mobilise ?? 0).toLocaleString()} F
+                      {zoneCourte(fiche.zone_id) && <>{zoneCourte(fiche.zone_id)} · </>}SMART {(fiche.montant_smart ?? fiche.montant_mobilise ?? 0).toLocaleString()} F
                     </div>
                   </div>
                   <div className="flex gap-1 flex-wrap justify-end">

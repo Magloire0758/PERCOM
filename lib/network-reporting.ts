@@ -1,4 +1,4 @@
-import { formatDate, type Period, type Statut, type ReportRow } from './agent-reporting'
+import { formatDate, sousPretMetrics, type Period, type Statut, type ReportRow } from './agent-reporting'
 import { AGENCY_METRICS } from './agency-reporting'
 import type { ExportModel, Section } from './agent-export-model'
 export const NO_ATTACHMENT = '00000000-0000-0000-0000-000000000000'
@@ -44,7 +44,7 @@ export function networkModel(r: NetworkReport, names: NetworkNames = {}): Export
     {label:'Données incluses',value:r.statuts.map(s=>({validee:'Fiches validées',en_attente:'Fiches en attente',a_corriger:'Fiches à corriger'})[s]).join(' · ')},
   ]
   return { scope, title: 'Rapport de collecte — réseau', agent: 'Direction générale', period: `${formatDate(r.periode.debut)} – ${formatDate(r.periode.fin)}`, status: r.statuts.length === 1 && r.statuts[0] === 'validee' ? 'OFFICIEL — fiches validées' : 'PRÉVISUALISATION — ' + r.statuts.join(', '), generated: new Date().toLocaleString('fr-FR',{timeZone:'Africa/Lome'}), sections: [
-    section('Synthèse',AGENCY_METRICS.map(([key,label,money]) => ({label,value:r.synthese[key],unit:money?'FCFA':'Nombre'})),[['label','Indicateur'],['value','Valeur'],['unit','Unité']]),
+    section('Synthèse',[...AGENCY_METRICS, ...sousPretMetrics(r.synthese)].map(([key,label,money]) => ({label,value:r.synthese[key] ?? null,unit:money?'FCFA':'Nombre'})),[['label','Indicateur'],['value','Valeur'],['unit','Unité']]),
     section('Par agence',r.par_agence,[['agence_nom','Agence'],['nb_fiches','Fiches'],['total_smart','SMART',true],['total_caisse','Caisse',true],['total_restant','Manquant restant',true],['total_surplus_restant','Surplus restant',true]]),
     section('Par équipe',named(r.par_equipe),[['equipe_nom','Équipe'],['agence_nom','Agence'],['total_smart','SMART',true],['total_manquant_restant','Manquant restant',true]]),
     section('Par collaborateur',named(r.par_membre),[['prenom','Prénom'],['nom','Nom'],['role','Rôle'],['agence_nom','Agence'],['equipe_nom','Équipe'],['total_smart','SMART',true],['total_manquant_restant','Manquant restant',true]]),

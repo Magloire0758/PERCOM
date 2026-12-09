@@ -1,4 +1,4 @@
-import { formatDate, type Period, type ReportRow, type Statut } from './agent-reporting'
+import { formatDate, SOUS_PRET_METRICS, type Period, type ReportRow, type Statut } from './agent-reporting'
 import type { ExportModel, Column } from './agent-export-model'
 
 export const TEAM_METRICS = [
@@ -18,13 +18,15 @@ export const COLLECTIVE_METRICS = [
 ] as const
 // Lot 6 reports remain readable; Lot 7.1 adds these measures without changing signatures.
 export function availableTeamMetrics(totals: TeamTotals) {
-  return [...TEAM_METRICS, ...COLLECTIVE_METRICS.filter(([key]) => totals[key] != null && Number.isFinite(Number(totals[key])))]
+  const present = ([key]: readonly [string, string, boolean]) => (totals as Record<string, unknown>)[key] != null && Number.isFinite(Number((totals as Record<string, unknown>)[key]))
+  // Fiche v2 (Lot C4) : clients sous prêt (stock + parcourus), seulement si le serveur les fournit.
+  return [...TEAM_METRICS, ...COLLECTIVE_METRICS.filter(present), ...SOUS_PRET_METRICS.filter(present)]
 }
 export type TeamMember = { agent_id: string; nom: string; prenom: string; role: string; actif: boolean; est_chef: boolean; nb_fiches: number; total_smart: number; total_manquant_restant: number }
-export type TeamTotals = Record<typeof TEAM_METRICS[number][0], number> & Partial<Record<typeof COLLECTIVE_METRICS[number][0], number>>
+export type TeamTotals = Record<typeof TEAM_METRICS[number][0], number> & Partial<Record<typeof COLLECTIVE_METRICS[number][0] | typeof SOUS_PRET_METRICS[number][0], number>>
 export type TeamAggregates = { ok: true; equipe_id: string; totaux: TeamTotals; par_membre: TeamMember[] }
 export type TeamReport = { ok: true; equipe: { id: string; nom: string; agence: string }; periode: Period; statuts: Statut[]; chef_inclus: boolean; synthese: TeamTotals; par_membre: TeamMember[]; par_jour: ReportRow[]; details_reactivations: ReportRow[]; details_augmentations: ReportRow[]; details_assurances: ReportRow[] }
-export type QueueRow = { fiche_id: string; agent_id: string; nom: string; prenom: string; membre_actif: boolean; est_moi: boolean; date: string; anciennete_jours: number; statut: Statut; smart: number; caisse: number; ecart: number; peut_traiter: boolean }
+export type QueueRow = { fiche_id: string; agent_id: string; nom: string; prenom: string; membre_actif: boolean; est_moi: boolean; date: string; anciennete_jours: number; statut: Statut; smart: number; caisse: number; ecart: number; peut_traiter: boolean; zone?: string | null }
 export type TeamQueue = { ok: true; total_filtre: number; page: number; taille: number; compteurs: { en_attente: number; a_corriger: number; validees: number }; fiches: QueueRow[] }
 export type TeamRanking = { ok: true; classement: { agent_id: string; nom: string; prenom: string; actif: boolean; est_chef: boolean; est_moi: boolean; rang: number; total_smart: number }[] }
 

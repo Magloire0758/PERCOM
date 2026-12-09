@@ -27,7 +27,24 @@ export const METRICS = [
   ['conformite_ecart_solde', 'Fiches avec écart soldé', false], ['nb_fiches', 'Fiches retenues', false],
 ] as const
 export type Metric = typeof METRICS[number][0]
-export type Aggregates = { ok: true; par_statut: Partial<Record<Statut, number>> } & Record<Metric, number>
+// Fiche v2 (Lot C4) : indicateurs « clients sous prêt », affichés seulement s'ils sont fournis par le serveur.
+// Le total est un STOCK (dernière valeur par collaborateur et par zone), les parcourus une somme.
+export const SOUS_PRET_METRICS = [
+  ['total_clients_sous_pret', 'Clients sous prêt (stock)', false],
+  ['total_sous_pret_parcourus', 'Clients sous prêt parcourus', false],
+] as const
+export type SousPretMetric = typeof SOUS_PRET_METRICS[number][0]
+export function sousPretMetrics(totals: object | null | undefined) {
+  const t = (totals || {}) as Record<string, unknown>
+  return SOUS_PRET_METRICS.filter(([key]) => t[key] != null && Number.isFinite(Number(t[key])))
+}
+/** Taux de couverture des clients sous prêt (parcourus / stock), en %, ou null. */
+export function tauxCouvertureSousPret(totals: object | null | undefined) {
+  const t = (totals || {}) as Record<string, unknown>
+  const stock = Number(t.total_clients_sous_pret), parcourus = Number(t.total_sous_pret_parcourus)
+  return Number.isFinite(stock) && stock > 0 && Number.isFinite(parcourus) ? Math.round(parcourus / stock * 1000) / 10 : null
+}
+export type Aggregates = { ok: true; par_statut: Partial<Record<Statut, number>> } & Record<Metric, number> & Partial<Record<SousPretMetric, number>>
 export type Regularity = { ok: true; jours_ouvres: number; jours_renseignes: number; pct: number | null }
 export type Objectives = { ok: true; objectifs: { id: string; titre: string; date_debut: string; date_fin: string; progressions: { champ: string; libelle: string; cible: number; realise: number; pct: number }[] }[] }
 export type Ranking = { ok: true; classement: { agent_id: string; nom: string; prenom: string; rang: number; est_moi: boolean; total_smart: number }[] }
@@ -62,5 +79,13 @@ export function checkReport(report: IntervalReport) {
     const total = report.lignes.reduce((sum, row) => sum + Number(row[column]), 0)
     if (!Number.isFinite(total) || !Number.isFinite(Number(report.totaux[metric])) || Math.abs(total - Number(report.totaux[metric])) > 0.01) throw new Error('Les données ont changé ou les totaux divergent. Actualisez le rapport.')
   }
-  if (report.lignes.length !== Number(report.totaux.nb_fiches) || new Set(report.lignes.map(row => row.date)).size !== report.lignes.length) throw new Error('Le détail journalier est incohérent. Actualisez le rapport.')
+  // Clients sous prêt parcourus : contrôlés seulement quand le serveur les fournit (Lot C4).
+  if (report.totaux.total_sous_pret_parcourus != null && report.lignes.every(row => 'clients_sous_pret_parcourus' in row)) {
+    const total = report.lignes.reduce((sum, row) => sum + Number(row.clients_sous_pret_parcourus ?? 0), 0)
+    if (Math.abs(total - Number(report.totaux.total_sous_pret_parcourus)) > 0.01) throw new Error('Les données ont changé ou les totaux divergent. Actualisez le rapport.')
+  }
+  // Fiche v2 : plusieurs fiches possibles le même jour (une par zone). L'unicité se contrôle par
+  // fiche (fiche_id, Lot C4) ; une date peut apparaître plusieurs fois.
+  const ids = report.lignes.map(row => row.fiche_id).filter(id => id != null)
+  if (report.lignes.length !== Number(report.totaux.nb_fiches) || new Set(ids).size !== ids.length) throw new Error('Le détail journalier est incohérent. Actualisez le rapport.')
 }

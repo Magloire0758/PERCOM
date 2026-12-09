@@ -2,11 +2,27 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { METRICS, assertRpc, checkReport, formatDate, formatNumber, monthPeriod, todayLome, validPeriod, type Period, type Aggregates, type Comparison, type IntervalReport, type Objectives, type Ranking, type Regularity, type Statut } from '@/lib/agent-reporting'
+import { METRICS, sousPretMetrics, tauxCouvertureSousPret, assertRpc, checkReport, formatDate, formatNumber, monthPeriod, todayLome, validPeriod, type Period, type Aggregates, type Comparison, type IntervalReport, type Objectives, type Ranking, type Regularity, type Statut } from '@/lib/agent-reporting'
 import AgentExportButtons from './AgentExportButtons'
 
+type ParZone = { zone: string; fiches: number; smart: number; caisse: number; commission: number; clients: number; sousPret: number }
+// Réalisations ventilées par zone (fiche v2 : un collaborateur peut saisir une fiche par zone et par jour).
+function realisationsParZone(report: IntervalReport | null): ParZone[] {
+  if (!report) return []
+  const map = new Map<string, ParZone>()
+  for (const row of report.lignes) {
+    const zone = row.zone == null ? 'Sans zone' : String(row.zone)
+    const z = map.get(zone) || { zone, fiches: 0, smart: 0, caisse: 0, commission: 0, clients: 0, sousPret: 0 }
+    z.fiches += 1; z.smart += Number(row.smart || 0); z.caisse += Number(row.caisse || 0)
+    z.commission += Number(row.commission || 0); z.clients += Number(row.clients || 0)
+    z.sousPret += Number(row.clients_sous_pret_parcourus || 0)
+    map.set(zone, z)
+  }
+  return [...map.values()].sort((a, b) => b.smart - a.smart)
+}
+
 type Snapshot = { totals: Aggregates; regularity: Regularity; objectives: Objectives; ranking: Ranking | null; report: IntervalReport | null; comparison: Comparison | null }
-export default function AgentInsights({ agentId, hasAgency, mode, isDark, initialPeriod, initialPreview = false }: { initialPeriod?: Period; initialPreview?: boolean; agentId: string; hasAgency: boolean; mode: 'home' | 'stats'; isDark: boolean }) {
+export default function AgentInsights({ agentId, hasAgency, mode, isDark, initialPeriod, initialPreview = false, sansObjectifs = false }: { initialPeriod?: Period; initialPreview?: boolean; sansObjectifs?: boolean; agentId: string; hasAgency: boolean; mode: 'home' | 'stats'; isDark: boolean }) {
   const [period, setPeriod] = useState(() => initialPeriod || monthPeriod())
   const [preview, setPreview] = useState(initialPreview)
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
@@ -79,7 +95,13 @@ export default function AgentInsights({ agentId, hasAgency, mode, isDark, initia
       {snapshot.totals.nb_fiches === 0 && <p className="rounded-xl p-3 text-sm" style={card}>Aucune fiche pour cette période et ces statuts.</p>}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         {METRICS.filter(([key]) => mode === 'stats' || ['total_smart', 'total_caisse', 'total_commission', 'total_restant', 'total_surplus_restant', 'total_comptes_dat', 'reactivations_effectives', 'total_adhesions', 'nb_fiches'].includes(key)).map(([key, label, money]) => <div key={key} className="rounded-2xl p-3" style={card}><div className="text-xs opacity-75">{label}</div><div className="font-bold mt-1 break-words">{formatNumber(snapshot.totals[key])}{money ? ' F' : ''}</div></div>)}
+        {sousPretMetrics(snapshot.totals).map(([key, label]) => <div key={key} className="rounded-2xl p-3" style={card}><div className="text-xs opacity-75">{label}</div><div className="font-bold mt-1 break-words">{formatNumber(Number(snapshot.totals[key]))}</div></div>)}
+        {tauxCouvertureSousPret(snapshot.totals) !== null && <div className="rounded-2xl p-3" style={card}><div className="text-xs opacity-75">Couverture sous prêt</div><div className="font-bold mt-1">{formatNumber(tauxCouvertureSousPret(snapshot.totals)!)} %</div></div>}
       </div>
+      {(() => { const zones = realisationsParZone(snapshot.report); return zones.length > 1 && <div className="rounded-2xl p-4 space-y-3" style={card}>
+        <h3 className="font-bold">Mes réalisations par zone</h3><p className="text-xs opacity-75">Une fiche par zone et par jour · mêmes filtres de période et de statuts.</p>
+        <div className="overflow-x-auto"><table className="text-xs w-full text-right"><thead><tr>{['Zone', 'Fiches', 'SMART', 'Caisse', 'Commission', 'Clients parcourus', 'Sous prêt parcourus'].map(h => <th key={h} className={'p-2 whitespace-nowrap' + (h === 'Zone' ? ' text-left' : '')}>{h}</th>)}</tr></thead><tbody>{zones.map(z => <tr key={z.zone} className="border-t"><td className="p-2 text-left">{z.zone}</td><td className="p-2">{z.fiches}</td><td className="p-2 whitespace-nowrap">{formatNumber(z.smart)} F</td><td className="p-2 whitespace-nowrap">{formatNumber(z.caisse)} F</td><td className="p-2 whitespace-nowrap">{formatNumber(z.commission)} F</td><td className="p-2">{formatNumber(z.clients)}</td><td className="p-2">{formatNumber(z.sousPret)}</td></tr>)}</tbody></table></div>
+      </div> })()}
       <div className="rounded-2xl p-4 space-y-2 text-sm" style={card}>
         <h3 className="font-bold">Régularité et conformité</h3>
         <p>Régularité : <strong>{snapshot.regularity.pct === null ? 'Non applicable' : `${snapshot.regularity.pct} %`}</strong> — {snapshot.regularity.jours_renseignes} / {snapshot.regularity.jours_ouvres} jours ouvrés renseignés.</p>
@@ -87,17 +109,17 @@ export default function AgentInsights({ agentId, hasAgency, mode, isDark, initia
         <p>Sans écart initial : <strong>{snapshot.totals.conformite_sans_ecart_initial}</strong> · Écart soldé après régularisation : <strong>{snapshot.totals.conformite_ecart_solde}</strong></p>
         <p className="text-xs">Répartition sur la période, tous statuts : {snapshot.totals.par_statut.validee ?? 0} validées · {snapshot.totals.par_statut.en_attente ?? 0} en attente · {snapshot.totals.par_statut.a_corriger ?? 0} à corriger.</p>
       </div>
-      <div className="rounded-2xl p-4 space-y-3" style={card}>
+      {!sansObjectifs && <div className="rounded-2xl p-4 space-y-3" style={card}>
         <h3 className="font-bold">Mes objectifs actuels</h3><p className="text-xs opacity-75">Objectifs individuels, progression sur leur propre période et sur les fiches validées.</p>
         {snapshot.objectives.objectifs.length === 0 && <p className="text-sm">Aucun objectif individuel actif aujourd’hui.</p>}
         {snapshot.objectives.objectifs.map(o => <article key={o.id} className="border-t pt-3 space-y-2"><h4 className="font-semibold text-sm">{o.titre}</h4><p className="text-xs">{formatDate(o.date_debut)} – {formatDate(o.date_fin)}</p>{o.progressions.length === 0 && <p className="text-xs">Aucune cible positive définie.</p>}{o.progressions.map(p => <div key={p.champ}><div className="flex justify-between gap-2 text-xs"><span>{p.libelle} : {formatNumber(p.realise)} / {formatNumber(p.cible)}</span><strong>{p.pct} %</strong></div><div className="h-2 bg-slate-200 rounded mt-1 overflow-hidden"><div className="h-full bg-blue-600" style={{ width: `${Math.max(0, Math.min(100, p.pct))}%` }} /></div></div>)}</article>)}
-      </div>
+      </div>}
       {mode === 'home' && <div className="rounded-2xl p-4 space-y-2" style={card}><h3 className="font-bold">Classement de mon agence</h3><p className="text-xs opacity-75">SMART validé · mois en cours jusqu’à aujourd’hui · agents et chefs actifs, y compris à zéro.</p>{!snapshot.ranking ? <p className="text-sm">Aucune agence affectée.</p> : snapshot.ranking.classement.length === 0 ? <p className="text-sm">Aucun participant.</p> : <ol className="space-y-2">{snapshot.ranking.classement.map(row => <li key={row.agent_id} className={`flex justify-between gap-2 rounded-lg p-2 text-sm ${row.est_moi ? 'bg-blue-50 text-blue-900 font-bold' : ''}`}><span>{row.rang}. {row.prenom} {row.nom}{row.est_moi && ' (moi)'}</span><span>{formatNumber(row.total_smart)} F</span></li>)}</ol>}</div>}
       {snapshot.comparison && <div className="rounded-2xl p-4 space-y-3" style={card}><h3 className="font-bold">Comparaison à durée égale</h3><p className="text-xs">Période précédente : {formatDate(snapshot.comparison.periode_precedente.debut)} – {formatDate(snapshot.comparison.periode_precedente.fin)}. Même filtre de statuts.</p><div className="overflow-x-auto"><table className="w-full text-xs text-right"><thead><tr><th className="text-left p-2">Indicateur</th><th>Précédent</th><th>Actuel</th><th>Écart</th><th>Variation</th></tr></thead><tbody>{METRICS.map(([key, label]) => { const v = snapshot.comparison?.variations[key]; return v && <tr key={key} className="border-t"><th className="text-left font-normal p-2">{label}</th><td>{formatNumber(v.precedent)}</td><td>{formatNumber(v.actuel)}</td><td>{formatNumber(v.delta)}</td><td>{v.pct === null ? '—' : `${v.pct} %`}</td></tr> })}</tbody></table></div><p className="text-xs opacity-75">— : variation non calculable lorsque la valeur précédente est zéro.</p></div>}
       {snapshot.report && <div className="rounded-2xl p-4 space-y-3" style={card}>
         <h3 className="font-bold">Rapport par journée</h3><p className="text-xs">{snapshot.report.jours_renseignes} journées renseignées. Les jours sans fiche sont absents du tableau.</p>
         <AgentExportButtons target={{ type: 'intervalle', agentId, periode: period, statuts }} />
-        <div className="overflow-x-auto"><table className="text-xs w-full text-right"><thead><tr>{['Date', 'Statut', 'SMART', 'Caisse', 'Manquant restant', 'Surplus restant'].map(h => <th key={h} className="p-2 whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{snapshot.report.lignes.map(row => <tr key={String(row.date)} className="border-t"><td className="p-2 whitespace-nowrap">{formatDate(String(row.date))}</td><td>{row.statut === 'validee' ? 'Validée' : row.statut === 'a_corriger' ? 'À corriger' : 'En attente'}</td>{['smart', 'caisse', 'restant', 'surplus_restant'].map(k => <td key={k} className="p-2 whitespace-nowrap">{formatNumber(Number(row[k]))}</td>)}</tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="text-xs w-full text-right"><thead><tr>{['Date', ...(snapshot.report.lignes.some(row => row.zone != null) ? ['Zone'] : []), 'Statut', 'SMART', 'Caisse', 'Manquant restant', 'Surplus restant'].map(h => <th key={h} className="p-2 whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{snapshot.report.lignes.map((row, i) => <tr key={String(row.fiche_id ?? `${row.date}-${i}`)} className="border-t"><td className="p-2 whitespace-nowrap">{formatDate(String(row.date))}</td>{snapshot.report?.lignes.some(l => l.zone != null) && <td className="p-2 whitespace-nowrap">{row.zone == null ? '—' : String(row.zone)}</td>}<td>{row.statut === 'validee' ? 'Validée' : row.statut === 'a_corriger' ? 'À corriger' : 'En attente'}</td>{['smart', 'caisse', 'restant', 'surplus_restant'].map(k => <td key={k} className="p-2 whitespace-nowrap">{formatNumber(Number(row[k]))}</td>)}</tr>)}</tbody></table></div>
         <h3 className="font-bold pt-2">Exporter les statistiques</h3><p className="text-xs">Inclut les indicateurs, la régularité et la comparaison sur les filtres sélectionnés.</p><AgentExportButtons target={{ type: 'statistiques', agentId, periode: period, statuts }} />
       </div>}
     </>}

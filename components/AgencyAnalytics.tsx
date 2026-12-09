@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useTeamRpc } from '@/lib/use-team-rpc'
-import { formatNumber, monthPeriod, validPeriod, type Period, type Statut } from '@/lib/agent-reporting'
+import { formatNumber, sousPretMetrics, monthPeriod, validPeriod, type Period, type Statut } from '@/lib/agent-reporting'
 import { agencyModel, AGENCY_METRICS, checkAgencyReport, monthlySeries, sixMonths, type AgencyReport } from '@/lib/agency-reporting'
 import type { TeamQueue, TeamRanking } from '@/lib/team-reporting'
 import { collectionSeries, COMMERCIAL_METRICS, commercialSeries } from '@/lib/network-charts'
@@ -35,7 +35,7 @@ export default function AgencyAnalytics({ agencyId, onQueue, onTeam, onMember, s
   const tabs = stats ? [['collecte', 'Collecte'], ['activite', 'Activité commerciale'], ['ecarts', 'Écarts'], ['evolution', 'Évolution']] : [['synthese', 'Synthèse'], ['equipes', 'Équipes'], ['collaborateurs', 'Collaborateurs'], ['journees', 'Journées'], ['classement', 'Classement']]
   const section = model?.sections.find(s => s.title === ({equipes:'Par équipe', collaborateurs:'Par membre', journees:'Par jour', collecte:'Par jour'} as Record<string,string>)[active])
   const temporal = data ? collectionSeries(data.par_jour, period) : null
-  const metrics = AGENCY_METRICS.filter(([key]) => active === 'ecarts' ? /manquant|surplus|regularise|restant/.test(key) : active === 'activite' ? !/smart|caisse|commission|manquant|surplus|regularise|restant|nb_/.test(key) : ['total_smart','total_caisse','total_commission','nb_fiches'].includes(key))
+  const metrics = AGENCY_METRICS.filter(([key]) => active === 'ecarts' ? /manquant|surplus|regularise|restant/.test(key) : active === 'activite' ? !/smart|caisse|commission|manquant|surplus|regularise|restant|nb_/.test(key) : ['total_smart','total_caisse','total_commission','nb_fiches'].includes(key)).concat(active === 'activite' ? sousPretMetrics(data?.synthese) as unknown as typeof AGENCY_METRICS[number][] : [])
   const chart = (children: React.ReactNode) => <ChartPanel title="Repère visuel de votre agence" preference={'ra-' + active}><p className="mb-4 text-xs text-slate-500">{preview ? 'Prévisualisation · statuts sélectionnés' : 'Officiel · fiches validées'} · {period.debut} → {period.fin} · Recherche du tableau non appliquée</p>{children}</ChartPanel>
   return <div className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest text-blue-700">{stats ? 'Analyse & rapports' : 'Pilotage de l’agence'}</p><h2 className="mt-2 text-3xl font-bold">{stats ? 'Chaque résultat, en détail.' : 'Une vue claire pour décider.'}</h2><p className="mt-2 text-sm text-slate-500">Toute votre agence · Agents et chefs · Contributions des suspendus conservées.</p></div><button className={button} onClick={() => { void report.refresh(); void history.refresh(); void ranking.refresh(); void queue.refresh() }}>Actualiser</button></div>

@@ -1,4 +1,4 @@
-import { formatDate, type ReportRow } from './agent-reporting'
+import { formatDate, sousPretMetrics, type ReportRow } from './agent-reporting'
 import { checkTeamReport, teamModel, TEAM_METRICS, COLLECTIVE_METRICS, type TeamReport, type TeamTotals, type TeamMember } from './team-reporting'
 
 export { COLLECTIVE_METRICS } from './team-reporting'
@@ -33,7 +33,7 @@ export function agencyModel(r: AgencyReport) {
   const model = teamModel(asTeam(r))
   model.title = 'Rapport de collecte — agence'
   model.agent = r.agence.nom
-  model.sections[0].rows = AGENCY_METRICS.map(([key, label, money]) => ({ label, value: r.synthese[key], unit: money ? 'FCFA' : 'Nombre' }))
+  model.sections[0].rows = [...AGENCY_METRICS, ...sousPretMetrics(r.synthese)].map(([key, label, money]) => ({ label, value: r.synthese[key] ?? null, unit: money ? 'FCFA' : 'Nombre' }))
   model.sections.splice(1, 0, { title: 'Par équipe', columns: [{ key: 'equipe_nom', label: 'Équipe' }, { key: 'nb_fiches', label: 'Fiches' }, { key: 'total_smart', label: 'SMART', money: true }, { key: 'total_restant', label: 'Manquant restant', money: true }], rows: r.par_equipe })
   const names = new Map(r.par_equipe.map(t => [t.equipe_id, t.equipe_nom]))
   for (const section of model.sections.filter(s => ['Réactivations','Augmentations','Assurances'].includes(s.title))) {

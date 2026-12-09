@@ -1,4 +1,4 @@
-import { METRICS, formatDate, type Comparison, type DailyReport, type IntervalReport, type Objectives, type Regularity, type ReportRow } from './agent-reporting'
+import { METRICS, sousPretMetrics, tauxCouvertureSousPret, formatDate, type Comparison, type DailyReport, type IntervalReport, type Objectives, type Regularity, type ReportRow } from './agent-reporting'
 // Fiche v2 : manquant et surplus peuvent coexister sur une fiche (« mixte »).
 const NATURE_ECART: Record<string, string> = { ok: 'Aucun écart', manquant: 'Manquant', surplus: 'Surplus', mixte: 'Manquant et surplus' }
 
@@ -18,12 +18,17 @@ export function intervalModel(report: IntervalReport, statistics?: { comparison:
   const model = base(statistics ? 'Statistiques de collecte' : 'Rapport de collecte par journée', `${report.agent.prenom} ${report.agent.nom}`, `${formatDate(report.periode.debut)} – ${formatDate(report.periode.fin)}`, report.statuts.length === 1 && report.statuts[0] === 'validee' ? 'OFFICIEL — fiches validées' : 'PRÉVISUALISATION — ' + report.statuts.map(s => statusLabels[s]).join(', '))
   model.sections.push({ title: 'Synthèse', columns: summaryColumns, rows: [
     ...METRICS.map(([key, label, money]) => ({ label, value: report.totaux[key], unit: money ? 'FCFA' : 'Nombre' })),
+    ...sousPretMetrics(report.totaux).map(([key, label]) => ({ label, value: report.totaux[key] ?? null, unit: 'Nombre' })),
+    ...(tauxCouvertureSousPret(report.totaux) !== null ? [{ label: 'Taux de couverture des clients sous prêt', value: tauxCouvertureSousPret(report.totaux), unit: '%' }] : []),
     ...Object.entries(report.totaux.par_statut).map(([s, n]) => ({ label: `Période tous statuts — ${statusLabels[s] || s}`, value: n ?? 0, unit: 'Fiches' })),
   ] })
   const lines = report.lignes.map(row => ({ ...row, date: formatDate(String(row.date)), statut: statusLabels[String(row.statut)] || String(row.statut) }))
+  // Fiche v2 : colonne Zone dès qu'une ligne en porte une ; clients sous prêt quand fournis (Lot C4).
+  const avecZone = report.lignes.some(row => row.zone != null)
+  const avecSousPret = report.lignes.some(row => 'clients_sous_pret_parcourus' in row)
   model.sections.push({ title: 'Détail journalier', columns: cols([
-    ['date','Date'], ['statut','Statut'], ['smart','SMART',true], ['caisse','Caisse',true], ['manquant','Manquant initial',true], ['surplus','Surplus initial',true], ['regularise','Régularisé',true], ['restant','Manquant restant',true], ['surplus_restant','Surplus restant',true], ['commission','Commission',true],
-    ['clients','Clients'], ['comptes_dat','Comptes DAT'], ['adhesions','Adhésions'], ['lyde_cash','Lydé Cash'], ['reactivations_effectives','Réactivations effectives'], ['reactivations_montant','Montant réactivé',true], ['augmentations_nb','Augmentations'], ['augmentations_hausse','Hausse des mises',true], ['assurances_nb','Assurances'], ['assurances_montant','Montant assurances',true], ['depot_pe','Dépôt PE',true], ['depot_dat','Dépôt DAT',true], ['depot_dav','Dépôt DAV',true],
+    ['date','Date'], ...(avecZone ? [['zone','Zone']] as [string, string][] : []), ['statut','Statut'], ['smart','SMART',true], ['caisse','Caisse',true], ['manquant','Manquant initial',true], ['surplus','Surplus initial',true], ['regularise','Régularisé',true], ['restant','Manquant restant',true], ['surplus_restant','Surplus restant',true], ['commission','Commission',true],
+    ['clients','Clients'], ...(avecSousPret ? [['clients_sous_pret','Clients sous prêt'], ['clients_sous_pret_parcourus','Sous prêt parcourus']] as [string, string][] : []), ['comptes_dat','Comptes DAT'], ['adhesions','Adhésions'], ['lyde_cash','Lydé Cash'], ['reactivations_effectives','Réactivations effectives'], ['reactivations_montant','Montant réactivé',true], ['augmentations_nb','Augmentations'], ['augmentations_hausse','Hausse des mises',true], ['assurances_nb','Assurances'], ['assurances_montant','Montant assurances',true], ['depot_pe','Dépôt PE',true], ['depot_dat','Dépôt DAT',true], ['depot_dav','Dépôt DAV',true],
   ]), rows: lines })
   const dated = (rows: ReportRow[]) => rows.map(row => ({ ...row, date: formatDate(String(row.date)) }))
   model.sections.push({ title: 'Réactivations', columns: reactivationColumns, rows: dated(report.details_reactivations) }, { title: 'Augmentations', columns: augmentationColumns, rows: dated(report.details_augmentations) }, { title: 'Assurances', columns: assuranceColumns, rows: dated(report.details_assurances) })

@@ -15,6 +15,7 @@ import RegularisationModal from '@/components/RegularisationModal'   // ← AJOU
 import EcartHistorique from '@/components/EcartHistorique'   
 import { getManquant, getRestant, getRestantManquant, getRestantSurplus, getSurplus, hasEcart, lignesEcart } from '@/lib/ecarts'
 import { fetchAllRows } from '@/lib/supabase-pagination'
+import { chargerZonesAgent } from '@/lib/zones-agent'
 
 type ActiveTab = 'accueil' | 'fiches' | 'equipe' | 'manquants' | 'performance' | 'messages' | 'profil' | 'objectifs'
 
@@ -28,6 +29,9 @@ export default function DashboardChef() {
   // Data agent (propres données)
   const [ficheDuJour, setFicheDuJour] = useState<any>(null)
   const [fiches, setFiches] = useState<any[]>([])
+  // Libellés des zones (affectées + zones actives de l'agence) via RPC : la jointure directe est filtrée par RLS.
+  const [zonesLabels, setZonesLabels] = useState<Record<string, string>>({})
+  const zoneCourte = (zoneId?: string | null) => zoneId && zonesLabels[zoneId] ? zonesLabels[zoneId].split(' · ')[0] : null
   const [fichesLoading, setFichesLoading] = useState(false)
   const [fichesError, setFichesError] = useState('')
   const [notifications, setNotifications] = useState<any[]>([])
@@ -140,6 +144,7 @@ export default function DashboardChef() {
       return
     }
     setAgent(a)
+    void chargerZonesAgent(a.id).then(zs => setZonesLabels(Object.fromEntries(zs.map(z => [z.id, z.label]))))
     setProfilForm({ nom: a.nom || '', prenom: a.prenom || '', telephone: a.telephone || '' })
     setTheme(a.theme || 'light')
     setNotifPrefs({
@@ -476,7 +481,7 @@ export default function DashboardChef() {
           </section>
           {fichesError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{fichesError}</p>}
           <button type="button" onClick={() => setActiveTab('equipe')} className="w-full rounded-2xl border p-5 text-left flex items-center justify-between gap-3" style={{ backgroundColor: card, borderColor: border, color: text }}><div><h2 className="font-bold">Le suivi de votre équipe</h2><p className="mt-1 text-sm" style={{ color: sub }}>{!agent?.equipe_id ? 'Aucune équipe rattachée' : pending.error ? 'Compteurs indisponibles — ouvrir pour réessayer' : pending.data ? `${pending.data.compteurs.en_attente} en attente · ${pending.data.compteurs.a_corriger} à corriger` : 'Actualisation des compteurs…'}</p></div><ArrowRight size={20} /></button>
-          <AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="home" isDark={isDark} />
+          <AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="home" isDark={isDark} sansObjectifs />
         </>}
 
         {/* ════ FICHES (propres fiches du chef) ════ */}
@@ -532,6 +537,7 @@ export default function DashboardChef() {
                       <div className="flex items-start justify-between mb-3">
                         <div className="font-semibold text-sm" style={{ color: text }}>
                           {new Date(fiche.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
+                          {zoneCourte(fiche.zone_id) && <span className="ml-1 text-xs font-normal" style={{ color: sub }}>· {zoneCourte(fiche.zone_id)}</span>}
                         </div>
                         <div className="flex gap-1 flex-wrap">
                           <span className="text-xs px-2 py-0.5 rounded-full font-medium"
@@ -645,6 +651,7 @@ export default function DashboardChef() {
                         <div>
                           <div className="font-semibold text-sm" style={{ color: text }}>
                             {new Date(fiche.date).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' })}
+                            {zoneCourte(fiche.zone_id) && <> · {zoneCourte(fiche.zone_id)}</>}
                           </div>
                           <div className="font-bold text-xl mt-1"
                             style={{ color: regle ? '#166534' : isManquant ? '#E4322C' : '#2A4E94' }}>
@@ -744,6 +751,7 @@ export default function DashboardChef() {
                               </div>
                               <div className="text-xs mt-0.5" style={{ color: sub }}>
                                 {new Date(f.date).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' })}
+                                {zoneCourte(f.zone_id) && <> · {zoneCourte(f.zone_id)}</>}
                               </div>
                             </div>
                             <div className="text-right">
@@ -807,13 +815,15 @@ export default function DashboardChef() {
           <div className="flex gap-2 rounded-2xl border p-1.5" style={{ backgroundColor: card, borderColor: border }}>
             {([{ key: 'team', label: 'Performances de l’équipe' }, { key: 'self', label: 'Mes performances' }] as const).map(scope => <button key={scope.key} type="button" aria-pressed={statsScope === scope.key} onClick={() => setStatsScope(scope.key)} className={`flex-1 rounded-xl px-3 py-3 text-sm font-semibold ${statsScope === scope.key ? 'bg-blue-900 text-white shadow-sm' : ''}`}>{scope.label}</button>)}
           </div>
-          {statsScope === 'self' ? <AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="stats" isDark={isDark} /> : <TeamWorkspace teamId={agent.equipe_id} mode="stats" isDark={isDark} onDecision={() => void pending.refresh()} />}
+          {statsScope === 'self' ? <AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="stats" isDark={isDark} sansObjectifs /> : <TeamWorkspace teamId={agent.equipe_id} mode="stats" isDark={isDark} onDecision={() => void pending.refresh()} />}
         </div>}
 
         {activeTab === 'objectifs' && <div className="space-y-5" style={{ color: text }}>
-          <h1 className="text-2xl font-bold tracking-tight">Objectifs de l’équipe</h1>
-          {!agent.equipe_id ? <p className="text-sm" style={{ color: sub }}>Aucune équipe rattachée.</p>
-            : <ZoneDashboard directory={{ agencies: [{ id: agent.agence_id, nom: agent.agences?.nom || 'Mon agence', actif: true }], teams: agent.equipe_id ? [{ id: agent.equipe_id, nom: agent.equipes?.nom || 'Mon équipe', agence_id: agent.agence_id, actif: true }] : [], members: [] }} />}
+          <h1 className="text-2xl font-bold tracking-tight">Objectifs des zones de l’agence</h1>
+          {!agent.agence_id ? <p className="text-sm" style={{ color: sub }}>Aucune agence rattachée.</p>
+            : <ZoneDashboard vueFixe="zone" titre={`Progression des zones · ${agent.agences?.nom || 'Mon agence'}`}
+                description="Progression globale de chaque zone de l’agence (tous collaborateurs) par rapport à son objectif, sur les fiches validées. Jour = mensuel ÷ 20 · Année = mensuel × 12."
+                directory={{ agencies: [{ id: agent.agence_id, nom: agent.agences?.nom || 'Mon agence', actif: true }], teams: [], members: [] }} />}
         </div>}
 
         {activeTab === 'messages' && (
@@ -1086,7 +1096,7 @@ export default function DashboardChef() {
             <div className="p-6 space-y-5">
               <div className="rounded-xl p-3" style={{ backgroundColor: '#f8fafc' }}>
                 <div className="text-xs font-semibold" style={{ color: '#1a1a2e' }}>
-                  Fiche du {new Date(validationFiche.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
+                  Fiche du {new Date(validationFiche.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}{zoneCourte(validationFiche.zone_id) && <> · {zoneCourte(validationFiche.zone_id)}</>}
                 </div>
                 <div className="text-xs mt-0.5" style={{ color: '#818387' }}>
                   SMART {(validationFiche.montant_smart ?? validationFiche.montant_mobilise ?? 0).toLocaleString()} F ·

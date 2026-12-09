@@ -25,7 +25,9 @@ type Ligne = {
 type Vue = 'collaborateur' | 'zone'
 type Board = { ok: true; champ: string; periodicite: string; groupement?: Vue; lignes: Ligne[]; total: { objectif: number; realise: number; ecart: number; taux: number | null } }
 
-export default function ZoneDashboard({ directory }: { directory: Directory }) {
+// vueFixe : impose une vue (ex. chef = zones de son agence) et masque les filtres de périmètre,
+// le serveur appliquant lui-même le périmètre du rôle.
+export default function ZoneDashboard({ directory, vueFixe, titre, description }: { directory: Directory; vueFixe?: Vue; titre?: string; description?: string }) {
   const [champ, setChamp] = useState<typeof INDICATORS[number][0]>('cible_montant_smart')
   const [periodicite, setPeriodicite] = useState<'journalier' | 'mensuel' | 'annuel'>('mensuel')
   const [jour, setJour] = useState(todayLome())
@@ -35,7 +37,8 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
   const [agence, setAgence] = useState('')
   const [equipe, setEquipe] = useState('')
   const [agent, setAgent] = useState('')
-  const [vue, setVue] = useState<Vue>('collaborateur')
+  const [vueChoisie, setVue] = useState<Vue>('collaborateur')
+  const vue = vueFixe ?? vueChoisie
 
   const dateReference = periodicite === 'journalier' ? jour : periodicite === 'annuel' ? `${year}-01-01` : `${month}-01`
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(dateReference) && Number.isFinite(Date.parse(dateReference))
@@ -58,15 +61,15 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
     <section className={panel}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold">Tableau de bord des objectifs</h2>
-          <p className="mt-2 text-sm text-slate-500">Objectif (dérivé des zones) vs réalisé des fiches validées. Jour = mensuel ÷ 20 · Année = mensuel × 12. Taux = Réalisé / Objectif.</p>
+          <h2 className="text-xl font-bold">{titre || 'Tableau de bord des objectifs'}</h2>
+          <p className="mt-2 text-sm text-slate-500">{description || 'Objectif (dérivé des zones) vs réalisé des fiches validées. Jour = mensuel ÷ 20 · Année = mensuel × 12. Taux = Réalisé / Objectif.'}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <div role="group" aria-label="Vue du tableau" className="flex rounded-xl border border-slate-200 p-1">
+          {!vueFixe && <div role="group" aria-label="Vue du tableau" className="flex rounded-xl border border-slate-200 p-1">
             {([['collaborateur', 'Par collaborateur'], ['zone', 'Par zone']] as const).map(([id, label]) =>
               <button key={id} type="button" aria-pressed={vue === id} onClick={() => setVue(id)}
                 className={'rounded-lg px-3 py-2 text-sm font-semibold ' + (vue === id ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')}>{label}</button>)}
-          </div>
+          </div>}
           <AgentExportButtons disabled={!rpc.data || rpc.busy || !valid} target={{ type: 'tableau_bord_zone', champ, periodicite, dateReference, agenceId: agence || null, equipeId: equipe || null, membreId: agent || null, inclureBloques: !excludeBlocked, groupement: vue }} />
         </div>
       </div>
@@ -88,7 +91,7 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
         </label> : <label className="text-xs text-slate-500">Mois
           <input aria-label="Mois" type="month" className={input + ' mt-1'} value={month} onChange={e => setMonth(e.target.value)} />
         </label>}
-        <label className="text-xs text-slate-500">Agence
+        {!vueFixe && <><label className="text-xs text-slate-500">Agence
           <select aria-label="Agence" className={input + ' mt-1'} value={agence} onChange={e => { setAgence(e.target.value); setEquipe(''); setAgent('') }}>
             <option value="">Toutes</option>{directory.agencies.map(a => <option key={a.id} value={a.id}>{a.nom}</option>)}
           </select>
@@ -102,7 +105,7 @@ export default function ZoneDashboard({ directory }: { directory: Directory }) {
           <select aria-label="Collaborateur" className={input + ' mt-1'} value={agent} onChange={e => setAgent(e.target.value)}>
             <option value="">Tous</option>{members.map(m => <option key={m.id} value={m.id}>{m.prenom} {m.nom}{m.role === 'chef' ? ' · Chef' : ''}</option>)}
           </select>
-        </label>
+        </label></>}
       </div>
       <label className="mt-4 flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={excludeBlocked} onChange={e => setExcludeBlocked(e.target.checked)} />Exclure les comptes bloqués des calculs</label>
     </section>
