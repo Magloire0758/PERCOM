@@ -12,7 +12,7 @@ export type ExportRequest = { format: 'pdf' | 'xlsx' } & (
 )
 
 export const METRICS = [
-  ['total_smart', 'SMART', true], ['total_caisse', 'Caisse', true],
+  ['total_smart', 'Collecté', true], ['total_caisse', 'Caisse', true],
   ['total_commission', 'Commissions', true], ['total_manquant', 'Manquant initial', true],
   ['total_surplus', 'Surplus initial', true], ['total_regularise', 'Régularisations', true],
   ['total_restant', 'Manquant restant', true], ['total_surplus_restant', 'Surplus restant', true],

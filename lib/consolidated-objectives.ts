@@ -2,7 +2,7 @@ import { formatDate, formatNumber, validDate, type Period, type ReportRow, type 
 import type { ExportModel, Column } from './agent-export-model'
 
 export const OBJECTIVE_MEASURES = [
-  ['cible_montant_smart','Montant SMART'],['cible_montant_caisse','Montant caisse'],['cible_commissions','Commissions'],
+  ['cible_montant_smart','Montant collecté'],['cible_montant_caisse','Montant caisse'],['cible_commissions','Commissions'],
   ['cible_comptes_dat','Comptes DAT'],['cible_adhesions','Adhésions'],['cible_lyde_cash','Lydé Cash'],
   ['cible_reactivations_nb','Réactivations (nombre)'],['cible_reactivations_montant','Réactivations (montant)'],
   ['cible_augmentations_nb','Augmentations (nombre)'],['cible_augmentations_montant','Augmentations (montant)'],

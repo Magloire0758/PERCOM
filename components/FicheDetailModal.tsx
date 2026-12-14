@@ -83,7 +83,7 @@ export default function FicheDetailModal({
           <Section titre="💰 MONTANTS">
             <div className="grid grid-cols-3 gap-2 mb-3">
               {[
-                { label: 'SMART (théorique)', value: smart.toLocaleString() + ' F', color: '#2A4E94' },
+                { label: 'Collecté (théorique)', value: smart.toLocaleString() + ' F', color: '#2A4E94' },
                 { label: 'Caisse (rapporté)', value: caisse.toLocaleString() + ' F', color: '#2A4E94' },
                 { label: 'Commission', value: (fiche.commission_jour || 0).toLocaleString() + ' F', color: '#854D0E' },
               ].map(k => (

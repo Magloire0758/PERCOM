@@ -34,7 +34,7 @@ export function agencyModel(r: AgencyReport) {
   model.title = 'Rapport de collecte — agence'
   model.agent = r.agence.nom
   model.sections[0].rows = [...AGENCY_METRICS, ...sousPretMetrics(r.synthese)].map(([key, label, money]) => ({ label, value: r.synthese[key] ?? null, unit: money ? 'FCFA' : 'Nombre' }))
-  model.sections.splice(1, 0, { title: 'Par équipe', columns: [{ key: 'equipe_nom', label: 'Équipe' }, { key: 'nb_fiches', label: 'Fiches' }, { key: 'total_smart', label: 'SMART', money: true }, { key: 'total_restant', label: 'Manquant restant', money: true }], rows: r.par_equipe })
+  model.sections.splice(1, 0, { title: 'Par équipe', columns: [{ key: 'equipe_nom', label: 'Équipe' }, { key: 'nb_fiches', label: 'Fiches' }, { key: 'total_smart', label: 'Collecté', money: true }, { key: 'total_restant', label: 'Manquant restant', money: true }], rows: r.par_equipe })
   const names = new Map(r.par_equipe.map(t => [t.equipe_id, t.equipe_nom]))
   for (const section of model.sections.filter(s => ['Réactivations','Augmentations','Assurances'].includes(s.title))) {
     // The agency RPC does not return these fields; do not export empty invented columns.

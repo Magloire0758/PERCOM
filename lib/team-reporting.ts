@@ -2,7 +2,7 @@ import { formatDate, SOUS_PRET_METRICS, type Period, type ReportRow, type Statut
 import type { ExportModel, Column } from './agent-export-model'
 
 export const TEAM_METRICS = [
-  ['total_smart', 'SMART', true], ['total_caisse', 'Caisse', true],
+  ['total_smart', 'Collecté', true], ['total_caisse', 'Caisse', true],
   ['total_commission', 'Commissions', true], ['total_comptes_dat', 'Comptes DAT', false],
   ['total_adhesions', 'Adhésions', false], ['total_lyde_cash', 'Lydé Cash', false],
   ['total_manquant', 'Manquant initial', true], ['total_surplus', 'Surplus initial', true],
@@ -51,8 +51,8 @@ export function teamModel(r: TeamReport): ExportModel {
     status: `${r.statuts.length === 1 && r.statuts[0] === 'validee' ? 'OFFICIEL — fiches validées' : 'PRÉVISUALISATION — ' + r.statuts.map(s => ({ en_attente: 'En attente', a_corriger: 'À corriger', validee: 'Validées' })[s]).join(', ')} · ${r.chef_inclus ? 'Chef inclus' : 'Collaborateurs seuls'} · Rattachement actuel, membres suspendus inclus`,
     generated: new Date().toLocaleString('fr-FR', { timeZone: 'Africa/Lome' }), sections: [
       { title: 'Synthèse', columns: columns([['label','Indicateur'],['value','Valeur'],['unit','Unité']]), rows: availableTeamMetrics(r.synthese).map(([key,label,money]) => ({ label, value: r.synthese[key]!, unit: money ? 'FCFA' : 'Nombre' })) },
-      { title: 'Par membre', columns: columns([['membre','Membre'],['fonction','Rôle'],['etat','Compte'],['nb_fiches','Fiches'],['total_smart','SMART',true],['total_manquant_restant','Manquant restant',true]]), rows: r.par_membre.map(m => ({ ...m, membre: `${m.prenom} ${m.nom}`, fonction: m.est_chef ? 'Chef' : 'Agent', etat: m.actif ? 'Actif' : 'Inactif / suspendu' })) },
-      { title: 'Par jour', columns: columns([['date','Date'],['nb_fiches','Fiches'],['smart','SMART',true],['caisse','Caisse',true],['manquant','Manquant initial',true],['surplus','Surplus initial',true],['commission','Commission',true],['comptes_dat','Comptes DAT'],['adhesions','Adhésions']]), rows: dated(r.par_jour) },
+      { title: 'Par membre', columns: columns([['membre','Membre'],['fonction','Rôle'],['etat','Compte'],['nb_fiches','Fiches'],['total_smart','Collecté',true],['total_manquant_restant','Manquant restant',true]]), rows: r.par_membre.map(m => ({ ...m, membre: `${m.prenom} ${m.nom}`, fonction: m.est_chef ? 'Chef' : 'Agent', etat: m.actif ? 'Actif' : 'Inactif / suspendu' })) },
+      { title: 'Par jour', columns: columns([['date','Date'],['nb_fiches','Fiches'],['smart','Collecté',true],['caisse','Caisse',true],['manquant','Manquant initial',true],['surplus','Surplus initial',true],['commission','Commission',true],['comptes_dat','Comptes DAT'],['adhesions','Adhésions']]), rows: dated(r.par_jour) },
       { title: 'Réactivations', columns: columns([['date','Date'],['membre','Membre'],['n_client','N° client'],['nom_prenom','Client'],['produit','Produit'],['mise','Mise',true],['nouvelle_mise','Nouvelle mise',true],['montant_cotise','Cotisation',true],['reactif','Effective'],['commentaire','Commentaire']]), rows: dated(r.details_reactivations) },
       { title: 'Augmentations', columns: columns([['date','Date'],['membre','Membre'],['nom_client','Client'],['ancienne_mise','Ancienne mise',true],['nouvelle_mise','Nouvelle mise',true],['hausse','Hausse',true],['motif','Motif']]), rows: dated(r.details_augmentations) },
       { title: 'Assurances', columns: columns([['date','Date'],['membre','Membre'],['type_assurance','Type'],['nb','Nombre'],['montant','Montant',true]]), rows: dated(r.details_assurances) },

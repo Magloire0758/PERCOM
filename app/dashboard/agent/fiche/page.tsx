@@ -508,10 +508,10 @@ export default function FicheJournaliere() {
           <SectionCard titre="💰 Montants collectés" ouverte={sectionsOuvertes.montants} onToggle={() => toggleSection('montants')}>
             <div className="space-y-4">
               <div className="p-3 rounded-xl text-xs" style={{ backgroundColor: '#EEF2FF', color: '#2A4E94' }}>
-                ℹ️ <strong>SMART</strong> = montant théorique collecté sur le terrain · <strong>Caisse</strong> = montant effectivement rapporté.
+                ℹ️ <strong>Collecté</strong> = montant théorique collecté sur le terrain · <strong>Caisse</strong> = montant effectivement rapporté.
               </div>
               <div className="grid grid-cols-2 gap-4">
-                <Field label="Montant SMART (théorique)" value={form.montant_smart}
+                <Field label="Montant collecté (théorique)" value={form.montant_smart}
                   onChange={v => setForm(p => ({ ...p, montant_smart: v }))} type="number" suffix="F" placeholder="0" />
                 <Field label="Montant Caisse (rapporté)" value={form.montant_caisse}
                   onChange={v => setForm(p => ({ ...p, montant_caisse: v }))} type="number" suffix="F" placeholder="0" />
@@ -528,7 +528,7 @@ export default function FicheJournaliere() {
                   style={{ backgroundColor: ecartsIncoherents ? '#FEF9C3' : '#f8fafc', color: ecartsIncoherents ? '#854D0E' : '#818387' }}>
                   <div className="flex items-center justify-between gap-2">
                     <span>
-                      Différence SMART − caisse : <strong>{Math.abs(difference).toLocaleString()} F</strong>
+                      Différence collecté − caisse : <strong>{Math.abs(difference).toLocaleString()} F</strong>
                       {difference > 0 ? ' (manquant)' : difference < 0 ? ' (surplus)' : ''}
                     </span>
                     {ecartsIncoherents && (
@@ -757,7 +757,7 @@ export default function FicheJournaliere() {
             <h3 className="font-semibold text-sm mb-4" style={{ color: '#1a1a2e' }}>📊 Récapitulatif</h3>
             <div className="grid grid-cols-2 gap-2 text-xs">
               {[
-                { label: 'Montant SMART', value: montantSmart.toLocaleString() + ' F', color: '#2A4E94' },
+                { label: 'Montant collecté', value: montantSmart.toLocaleString() + ' F', color: '#2A4E94' },
                 { label: 'Montant Caisse', value: montantCaisse.toLocaleString() + ' F', color: '#2A4E94' },
                 { label: '⚠️ Manquant caisse', value: montantManquant.toLocaleString() + ' F', color: montantManquant > 0 ? '#991B1B' : '#166534' },
                 { label: '🔵 Surplus', value: montantSurplus.toLocaleString() + ' F', color: montantSurplus > 0 ? '#2A4E94' : '#166534' },

@@ -73,7 +73,7 @@ export default function FicheDetail({
         <h4 className="font-semibold text-xs mb-3" style={{ color: sub }}>💰 MONTANTS</h4>
         <div className="grid grid-cols-3 gap-2">
           {[
-            { label: 'SMART (théorique)', value: (fiche.montant_smart ?? fiche.montant_mobilise ?? 0).toLocaleString() + ' F', color: '#2A4E94' },
+            { label: 'Collecté (théorique)', value: (fiche.montant_smart ?? fiche.montant_mobilise ?? 0).toLocaleString() + ' F', color: '#2A4E94' },
             { label: 'Caisse (rapporté)', value: (fiche.montant_caisse ?? fiche.montant_rapporte ?? 0).toLocaleString() + ' F', color: '#2A4E94' },
             { label: 'Commission', value: (fiche.commission_jour || 0).toLocaleString() + ' F', color: '#854D0E' },
           ].map(k => (

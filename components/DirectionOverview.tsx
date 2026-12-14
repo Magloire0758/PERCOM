@@ -1,5 +1,6 @@
 'use client'
-import { ArrowDownRight, ArrowUpRight, CalendarDays, CircleAlert, ClipboardCheck, MapPinOff, Target, TrendingUp, UserX, Wallet, Users } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowDownRight, ArrowUpRight, CalendarDays, CircleAlert, ClipboardCheck, Coins, MapPinOff, Target, TrendingUp, UserX, Wallet, Users } from 'lucide-react'
 import { useTeamRpc } from '@/lib/use-team-rpc'
 import { formatDate, formatNumber, tauxCouvertureSousPret, todayLome, type Period, type ReportRow } from '@/lib/agent-reporting'
 import { NetworkState } from './NetworkWorkspace'
@@ -12,9 +13,9 @@ type ZoneObjectif = { zone_id: string; zone_nom: string; zone_numero: number | n
 type Board = {
   ok: true
   periode: { debut: string; fin: string; reference: string; jours_ouvres: number }
-  collecte: { actuel: number; precedent: number; debut_precedent: string; fin_precedent: string }
+  collecte: { actuel: number; precedent: number; debut_precedent: string; fin_precedent: string; commission_actuel?: number; commission_precedent?: number }
   objectifs: { mois: string; debut: string; fin: string; reference: string; part_ecoulee: number; objectif: number; realise: number; realise_sans_zone: number; taux: number | null; nb_zones_avec_objectif: number; zones: ZoneObjectif[] }
-  evolution: { mois: string; realise: number; objectif: number }[]
+  evolution: { mois: string; realise: number; objectif: number; commission?: number }[]
   file: { en_attente: number; a_corriger: number; en_attente_anciennes: number }
   alertes: {
     fiches_anciennes: { nb: number; lignes: { fiche_id: string; date: string; jours: number; collaborateur: string; agence_nom: string | null; zone: string | null }[] }
@@ -32,15 +33,15 @@ const moisLong = (ym: string) => new Date(ym + '-15T12:00:00').toLocaleDateStrin
 const PALETTE = ['#1d4ed8', '#3b82f6', '#60a5fa', '#0ea5e9', '#6366f1', '#94a3b8']
 
 // Code couleur commun : progression rapportée au rythme attendu (part du mois écoulée).
-type Ton = 'vert' | 'bleu' | 'orange' | 'rouge' | 'gris'
-const TONS: Record<Ton, { text: string; bar: string; soft: string; label: string }> = {
+export type Ton = 'vert' | 'bleu' | 'orange' | 'rouge' | 'gris'
+export const TONS: Record<Ton, { text: string; bar: string; soft: string; label: string }> = {
   vert: { text: 'text-emerald-700', bar: 'bg-emerald-500', soft: 'bg-emerald-50 text-emerald-800', label: 'Objectif atteint' },
   bleu: { text: 'text-blue-700', bar: 'bg-blue-600', soft: 'bg-blue-50 text-blue-800', label: 'Dans le rythme' },
   orange: { text: 'text-amber-700', bar: 'bg-amber-500', soft: 'bg-amber-50 text-amber-800', label: 'À surveiller' },
   rouge: { text: 'text-red-700', bar: 'bg-red-500', soft: 'bg-red-50 text-red-800', label: 'En retard' },
   gris: { text: 'text-slate-400', bar: 'bg-slate-300', soft: 'bg-slate-100 text-slate-600', label: 'Sans objectif' },
 }
-function ton(taux: number | null | undefined, rythme: number): Ton {
+export function ton(taux: number | null | undefined, rythme: number): Ton {
   if (taux === null || taux === undefined) return 'gris'
   if (taux >= 100) return 'vert'
   const attendu = Math.max(1, rythme)
@@ -64,6 +65,10 @@ export default function DirectionOverview({ mode, agenceId, period, preview, pre
   const smart = Number(r?.synthese.total_smart ?? b?.collecte.actuel ?? 0)
   const precedent = b ? Number(b.collecte.precedent) : null
   const variation = precedent && precedent > 0 ? Math.round((Number(b!.collecte.actuel) - precedent) / precedent * 1000) / 10 : null
+  const commission = Number(r?.synthese.total_commission ?? b?.collecte.commission_actuel ?? 0)
+  const commissionPrec = b && b.collecte.commission_precedent !== undefined ? Number(b.collecte.commission_precedent) : null
+  const variationCommission = commissionPrec && commissionPrec > 0 ? Math.round((Number(b!.collecte.commission_actuel ?? 0) - commissionPrec) / commissionPrec * 1000) / 10 : null
+  const [serie, setSerie] = useState<'smart' | 'commission'>('smart')
   const couverture = r ? tauxCouvertureSousPret(r.synthese) : null
   const rythme = b?.objectifs.part_ecoulee ?? 0
   const tonGlobal = ton(b?.objectifs.taux, rythme)
@@ -80,7 +85,7 @@ export default function DirectionOverview({ mode, agenceId, period, preview, pre
     return [...tri.slice(0, 5), { id: 'autres', nom: `Autres (${tri.length - 5})`, valeur: autres }]
   })()
 
-  // Classement : 10 premiers collaborateurs par collecte SMART.
+  // Classement : 10 premiers collaborateurs par collecté.
   const noms = new Map<string, string>([
     ...(r?.par_agence || []).map(a => [String(a.agence_id), String(a.agence_nom || '')] as [string, string]),
     ...(r?.par_equipe || []).map(e => [String(e.equipe_id), String(e.equipe_nom || '')] as [string, string]),
@@ -106,13 +111,21 @@ export default function DirectionOverview({ mode, agenceId, period, preview, pre
     <NetworkState busy={report.busy && board.busy} error={board.error || report.error} refresh={refresh} />
 
     {/* 1. Chiffres clés */}
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
       <article className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-blue-800 to-blue-950 p-5 text-white shadow-lg shadow-blue-900/20">
-        <div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase tracking-wider text-blue-200">Collecte SMART</p><Wallet size={18} className="text-blue-300" /></div>
+        <div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase tracking-wider text-blue-200">Collecté</p><Wallet size={18} className="text-blue-300" /></div>
         <p className="mt-3 text-3xl font-bold tabular-nums">{formatNumber(smart)}<span className="ml-1 text-sm font-medium text-blue-200">F</span></p>
         <p className="mt-3 flex items-center gap-1.5 text-xs">
           {variation === null ? <span className="text-blue-200">{precedent === 0 ? 'Aucune collecte le mois précédent' : '—'}</span>
             : <><span className={'inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-bold ' + (variation >= 0 ? 'bg-emerald-400/20 text-emerald-200' : 'bg-red-400/20 text-red-200')}>{variation >= 0 ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}{variation >= 0 ? '+' : ''}{formatNumber(variation)} %</span><span className="text-blue-200">vs même période du mois précédent</span></>}
+        </p>
+      </article>
+
+      <article className={card}>
+        <div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Commissions</p><Coins size={18} className="text-slate-400" /></div>
+        <p className="mt-3 text-3xl font-bold tabular-nums">{formatNumber(commission)}<span className="ml-1 text-sm font-medium text-slate-400">F</span></p>
+        <p className="mt-3 flex items-center gap-1.5 text-xs">
+          <Variation value={variationCommission} empty={commissionPrec === 0 ? 'Aucune commission le mois précédent' : '—'} />
         </p>
       </article>
 
@@ -142,10 +155,11 @@ export default function DirectionOverview({ mode, agenceId, period, preview, pre
     <div className="grid gap-4 xl:grid-cols-3">
       <article className={card + ' xl:col-span-2'}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-2 font-bold"><CalendarDays size={18} className="text-blue-700" />Collecte SMART jour par jour</h3>
+          <div className="flex flex-wrap items-center gap-3"><h3 className="flex items-center gap-2 font-bold"><CalendarDays size={18} className="text-blue-700" />{serie === 'smart' ? 'Collecté' : 'Commissions'} jour par jour</h3>
+            <div role="group" aria-label="Série affichée" className="flex rounded-lg border border-slate-200 p-0.5 text-xs">{([['smart', 'Collecté'], ['commission', 'Commissions']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={serie === id} onClick={() => setSerie(id)} className={'rounded-md px-2.5 py-1 font-semibold ' + (serie === id ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')}>{label}</button>)}</div></div>
           <div className="flex items-center gap-4 text-xs text-slate-500"><span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-blue-300" />Jour</span><span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-blue-800" />Meilleur jour</span><span className="flex items-center gap-1.5"><span className="w-5 border-t-2 border-dashed border-amber-500" />Moyenne par jour ouvré</span></div>
         </div>
-        {r ? <DailyBars rows={r.par_jour} period={period} /> : <div className="h-56" />}
+        {r ? <DailyBars rows={r.par_jour} period={period} champ={serie} /> : <div className="h-56" />}
       </article>
       <article className={card}>
         <h3 className="font-bold">{parAgence ? 'Collecte par agence' : 'Collecte par équipe'}</h3>
@@ -157,7 +171,7 @@ export default function DirectionOverview({ mode, agenceId, period, preview, pre
     <div className="grid gap-4 xl:grid-cols-3">
       <article className={card + ' xl:col-span-2'}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-2 font-bold"><TrendingUp size={18} className="text-blue-700" />Évolution de la collecte SMART</h3>
+          <h3 className="flex items-center gap-2 font-bold"><TrendingUp size={18} className="text-blue-700" />Évolution du collecté</h3>
           <div className="flex items-center gap-4 text-xs text-slate-500"><span className="flex items-center gap-1.5"><span className="h-0.5 w-5 bg-blue-600" />Réalisé</span><span className="flex items-center gap-1.5"><span className="w-5 border-t-2 border-dashed border-slate-400" />Objectif des zones</span></div>
         </div>
         {b ? <EvolutionChart points={b.evolution} /> : <div className="h-56" />}
@@ -179,7 +193,7 @@ export default function DirectionOverview({ mode, agenceId, period, preview, pre
 
     {/* 5. Classement */}
     <article className={card}>
-      <h3 className="font-bold">Meilleurs collaborateurs · collecte SMART</h3>
+      <h3 className="font-bold">Meilleurs collaborateurs · collecté</h3>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead><tr className="text-xs text-slate-500">
@@ -187,7 +201,7 @@ export default function DirectionOverview({ mode, agenceId, period, preview, pre
             <th className="border-b px-3 py-2 font-semibold">Collaborateur</th>
             <th className="border-b px-3 py-2 font-semibold">{mode === 'reseau' && !agenceId ? 'Agence' : 'Équipe'}</th>
             <th className="border-b px-3 py-2 text-right font-semibold">Fiches</th>
-            <th className="border-b px-3 py-2 text-right font-semibold">SMART</th>
+            <th className="border-b px-3 py-2 text-right font-semibold">Collecté</th>
             <th className="border-b px-3 py-2 font-semibold">Part de la collecte</th>
           </tr></thead>
           <tbody>
@@ -207,7 +221,7 @@ export default function DirectionOverview({ mode, agenceId, period, preview, pre
   </section>
 }
 
-function EvolutionChart({ points }: { points: Board['evolution'] }) {
+export function EvolutionChart({ points, dark = false, libelle = 'du collecté' }: { points: Board['evolution']; dark?: boolean; libelle?: string }) {
   const W = 640, H = 230, L = 52, R = 16, T = 16, B = 30
   const max = Math.max(1, ...points.flatMap(p => [Number(p.realise), Number(p.objectif)])) * 1.1
   const x = (i: number) => L + (points.length <= 1 ? 0 : i * (W - L - R) / (points.length - 1))
@@ -216,9 +230,9 @@ function EvolutionChart({ points }: { points: Board['evolution'] }) {
   const area = `${line('realise')} L${x(points.length - 1).toFixed(1)},${y(0)} L${x(0).toFixed(1)},${y(0)} Z`
   const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => max / 1.1 * f)
   const hasObjective = points.some(p => Number(p.objectif) > 0)
-  return <svg viewBox={`0 0 ${W} ${H}`} className="mt-4 h-56 w-full" role="img" aria-label="Évolution mensuelle de la collecte SMART et de l’objectif des zones">
+  return <svg viewBox={`0 0 ${W} ${H}`} className="mt-4 h-56 w-full" role="img" aria-label={`Évolution mensuelle ${libelle} et de l’objectif des zones`}>
     <defs><linearGradient id="evo-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#2563eb" stopOpacity="0.18" /><stop offset="100%" stopColor="#2563eb" stopOpacity="0" /></linearGradient></defs>
-    {ticks.map(v => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#e2e8f0" strokeWidth="1" /><text x={L - 8} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#94a3b8">{compact(v)}</text></g>)}
+    {ticks.map(v => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke={dark ? '#334155' : '#e2e8f0'} strokeWidth="1" /><text x={L - 8} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#94a3b8">{compact(v)}</text></g>)}
     <path d={area} fill="url(#evo-fill)" />
     {hasObjective && <path d={line('objectif')} fill="none" stroke="#94a3b8" strokeWidth="2" strokeDasharray="6 5" />}
     <path d={line('realise')} fill="none" stroke="#2563eb" strokeWidth="2.5" strokeLinejoin="round" />
@@ -229,7 +243,7 @@ function EvolutionChart({ points }: { points: Board['evolution'] }) {
   </svg>
 }
 
-function Donut({ items }: { items: { id: string; nom: string; valeur: number }[] }) {
+export function Donut({ items }: { items: { id: string; nom: string; valeur: number }[] }) {
   const total = items.reduce((s, x) => s + x.valeur, 0)
   const R = 54, C = 2 * Math.PI * R
   const arcs = items.map(it => (total > 0 ? it.valeur / total * C : 0))
@@ -295,7 +309,7 @@ function Alerts({ board, total, parAgence, onQueue }: { board: Board | null; tot
   </article>
 }
 
-function Gauge({ taux, rythme, tonCle }: { taux: number | null; rythme: number; tonCle: Ton }) {
+export function Gauge({ taux, rythme, tonCle }: { taux: number | null; rythme: number; tonCle: Ton }) {
   // Demi-cercle de 0 à 100 % (au-delà : arc plein) ; repère = rythme attendu.
   const COULEURS: Record<Ton, string> = { vert: '#10b981', bleu: '#2563eb', orange: '#f59e0b', rouge: '#ef4444', gris: '#cbd5e1' }
   const R = 70, CX = 90, CY = 86, L = Math.PI * R
@@ -312,11 +326,11 @@ function Gauge({ taux, rythme, tonCle }: { taux: number | null; rythme: number; 
   </svg>
 }
 
-function DailyBars({ rows, period }: { rows: ReportRow[]; period: Period }) {
+export function DailyBars({ rows, period, champ = 'smart', dark = false }: { rows: ReportRow[]; period: Period; champ?: 'smart' | 'commission'; dark?: boolean }) {
   // Tous les jours de la période jusqu'à aujourd'hui ; au-delà de 62 jours, regroupement par semaine.
   const fin = period.fin < todayLome() ? period.fin : todayLome()
   const parDate = new Map<string, { smart: number; fiches: number }>()
-  for (const r of rows) { const d = String(r.date).slice(0, 10); const cur = parDate.get(d) || { smart: 0, fiches: 0 }; parDate.set(d, { smart: cur.smart + Number(r.smart || 0), fiches: cur.fiches + Number(r.nb_fiches || 0) }) }
+  for (const r of rows) { const d = String(r.date).slice(0, 10); const cur = parDate.get(d) || { smart: 0, fiches: 0 }; parDate.set(d, { smart: cur.smart + Number(r[champ] || 0), fiches: cur.fiches + Number(r.nb_fiches || 0) }) }
   const jours: { date: string; smart: number; fiches: number; weekend: boolean }[] = []
   for (let d = new Date(period.debut + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= fin && jours.length < 400; d.setUTCDate(d.getUTCDate() + 1)) {
     const iso = d.toISOString().slice(0, 10), v = parDate.get(iso) || { smart: 0, fiches: 0 }
@@ -340,17 +354,24 @@ function DailyBars({ rows, period }: { rows: ReportRow[]; period: Period }) {
   const pas = Math.ceil(barres.length / 12)
   const lib = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: hebdo || barres.length > 20 ? 'short' : undefined, timeZone: 'UTC' })
   return <>
-    <svg viewBox={`0 0 ${W} ${H}`} className="mt-4 h-56 w-full" role="img" aria-label={hebdo ? 'Collecte SMART par semaine' : 'Collecte SMART par jour'}>
-      {[0, 0.5, 1].map(f => { const v = max / 1.1 * f; return <g key={f}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#e2e8f0" /><text x={L - 8} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#94a3b8">{compact(v)}</text></g> })}
+    <svg viewBox={`0 0 ${W} ${H}`} className="mt-4 h-56 w-full" role="img" aria-label={(champ === 'commission' ? 'Commissions' : 'Collecté') + (hebdo ? ' par semaine' : ' par jour')}>
+      {[0, 0.5, 1].map(f => { const v = max / 1.1 * f; return <g key={f}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke={dark ? '#334155' : '#e2e8f0'} /><text x={L - 8} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#94a3b8">{compact(v)}</text></g> })}
       {barres.map((x, i) => { const cx = L + slot * i + slot / 2, h = Math.max(x.smart > 0 ? 2 : 0, y(0) - y(x.smart)); return <g key={x.date}>
-        {x.weekend && !hebdo && <rect x={L + slot * i} y={T} width={slot} height={H - T - B} fill="#f8fafc" />}
-        <rect x={cx - bw / 2} y={y(0) - h} width={bw} height={h} rx={Math.min(4, bw / 3)} fill={x === meilleur && x.smart > 0 ? '#1e40af' : x.weekend ? '#cbd5e1' : '#93c5fd'}>
+        {x.weekend && !hebdo && <rect x={L + slot * i} y={T} width={slot} height={H - T - B} fill={dark ? '#0f172a' : '#f8fafc'} />}
+        <rect x={cx - bw / 2} y={y(0) - h} width={bw} height={h} rx={Math.min(4, bw / 3)} fill={x === meilleur && x.smart > 0 ? (dark ? '#60a5fa' : '#1e40af') : x.weekend ? (dark ? '#475569' : '#cbd5e1') : (dark ? '#1d4ed8' : '#93c5fd')}>
           <title>{`${hebdo ? 'Semaine du ' : ''}${formatDate(x.date)} : ${formatNumber(x.smart)} F · ${x.fiches} fiche(s)`}</title>
         </rect>
         {i % pas === 0 && <text x={cx} y={H - 10} textAnchor="middle" fontSize="10" fill="#64748b">{lib(x.date)}</text>}
       </g> })}
       {moyenne > 0 && <line x1={L} x2={W - R} y1={y(moyenne)} y2={y(moyenne)} stroke="#f59e0b" strokeWidth="1.5" strokeDasharray="5 4"><title>{`Moyenne : ${formatNumber(Math.round(moyenne))} F`}</title></line>}
     </svg>
-    <p className="text-xs text-slate-500">{hebdo ? 'Période longue : barres par semaine.' : 'Week-ends grisés.'} Moyenne {hebdo ? 'par semaine' : 'par jour ouvré'} : <strong>{formatNumber(Math.round(moyenne))} F</strong>{meilleur && meilleur.smart > 0 && <> · meilleur {hebdo ? 'semaine du' : 'jour :'} {formatDate(meilleur.date)} ({formatNumber(meilleur.smart)} F)</>}.</p>
+    <p className={'text-xs ' + (dark ? 'text-slate-400' : 'text-slate-500')}>{hebdo ? 'Période longue : barres par semaine.' : 'Week-ends grisés.'} Moyenne {hebdo ? 'par semaine' : 'par jour ouvré'} : <strong>{formatNumber(Math.round(moyenne))} F</strong>{meilleur && meilleur.smart > 0 && <> · meilleur {hebdo ? 'semaine du' : 'jour :'} {formatDate(meilleur.date)} ({formatNumber(meilleur.smart)} F)</>}.</p>
   </>
+}
+
+export function Variation({ value, empty, dark = false, libelle = 'vs même période du mois précédent' }: { value: number | null; empty: string; dark?: boolean; libelle?: string }) {
+  if (value === null) return <span className={dark ? 'text-blue-200' : 'text-slate-400'}>{empty}</span>
+  const up = value >= 0
+  const pill = dark ? (up ? 'bg-emerald-400/20 text-emerald-200' : 'bg-red-400/20 text-red-200') : (up ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700')
+  return <><span className={'inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-bold ' + pill}>{up ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}{up ? '+' : ''}{formatNumber(value)} %</span><span className={dark ? 'text-blue-200' : 'text-slate-500'}>{libelle}</span></>
 }

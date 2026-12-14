@@ -1,0 +1,176 @@
+'use client'
+import { useState } from 'react'
+import { CalendarDays, Coins, Target, TrendingUp, Users, Wallet, HandCoins } from 'lucide-react'
+import { useTeamRpc } from '@/lib/use-team-rpc'
+import { formatNumber, monthPeriod, tauxCouvertureSousPret, todayLome, type Aggregates, type IntervalReport, type ReportRow } from '@/lib/agent-reporting'
+import type { TeamAggregates, TeamReport } from '@/lib/team-reporting'
+import { DailyBars, EvolutionChart, Gauge, TONS, Variation, ton } from './DirectionOverview'
+import type { Contribution } from './ZoneDashboard'
+
+// Retours RI (lot R1) : tableau de bord commercial pour les agents et les chefs.
+// Collecté, commissions, progression des zones en couleurs (rythme du mois), couverture sous prêt.
+// Agent : ses propres chiffres. Chef : les siens ou ceux de son équipe.
+
+type ZoneLigne = { zone_id: string | null; zone_nom?: string; zone_numero?: number | null; objectif: number; realise: number; taux: number | null; intervenants?: { agent_id: string; prenom: string; nom: string; part: number | null }[] }
+type ZoneBoard = { ok: true; lignes: ({ agent_id?: string; contributions?: Contribution[] } & ZoneLigne)[]; total: { objectif: number; realise: number; taux: number | null } }
+type Serie = 'smart' | 'commission'
+
+const iso = (d: Date) => d.toISOString().slice(0, 10)
+function moisDecale(debut: string, n: number) { const d = new Date(debut + 'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n, 1); return iso(d) }
+function finMois(debut: string) { const d = new Date(debut + 'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 1, 0); return iso(d) }
+function joursOuvres(debut: string, fin: string) { let n = 0; for (let d = new Date(debut + 'T12:00:00Z'); iso(d) <= fin; d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() % 6 !== 0) n++; return n }
+// Même période du mois précédent (jour du mois borné à la fin du mois précédent), comme le tableau de bord direction.
+function periodePrecedente(debut: string, fin: string) {
+  const pd = moisDecale(debut, -1), pf = finMois(pd)
+  const jour = fin.slice(8, 10), candidat = pd.slice(0, 8) + jour
+  return { debut: pd, fin: candidat > pf ? pf : candidat }
+}
+const somme = (rows: ReportRow[], champ: string, debut: string, fin: string) => rows.reduce((s, r) => { const d = String(r.date).slice(0, 10); return d >= debut && d <= fin ? s + Number(r[champ] || 0) : s }, 0)
+const variation = (actuel: number, precedent: number) => precedent > 0 ? Math.round((actuel - precedent) / precedent * 1000) / 10 : null
+
+export default function CommercialOverview({ agentId, equipeId, chef = false, isDark }: { agentId: string; equipeId?: string | null; chef?: boolean; isDark: boolean }) {
+  const [scope, setScope] = useState<'moi' | 'equipe'>('moi')
+  const [serie, setSerie] = useState<Serie>('smart')
+  const equipe = chef && scope === 'equipe' && !!equipeId
+  const mois = monthPeriod()
+  const debut6 = moisDecale(mois.debut, -5)
+  const prec = periodePrecedente(mois.debut, mois.fin)
+  const statuts = ['validee']
+
+  const rapport = useTeamRpc<IntervalReport>('rapport_intervalle', { p_agent_id: agentId, p_date_debut: debut6, p_date_fin: mois.fin, p_statuts: statuts }, !equipe)
+  const agregats = useTeamRpc<Aggregates>('agent_agregats', { p_agent_id: agentId, p_date_debut: mois.debut, p_date_fin: mois.fin, p_statuts: statuts }, !equipe)
+  const rapportEquipe = useTeamRpc<TeamReport>('rapport_equipe', { p_equipe_id: equipeId, p_date_debut: debut6, p_date_fin: mois.fin, p_statuts: statuts, p_inclure_chef: true }, equipe)
+  const agregatsEquipe = useTeamRpc<TeamAggregates>('equipe_agregats', { p_equipe_id: equipeId, p_date_debut: mois.debut, p_date_fin: mois.fin }, equipe)
+  const zones = useTeamRpc<ZoneBoard>('objectifs_tableau_bord_zone', {
+    p_champ: 'cible_montant_smart', p_periodicite: 'mensuel', p_date_reference: mois.debut,
+    p_agence_id: null, p_equipe_id: equipe ? equipeId : null, p_agent_id: equipe ? null : agentId,
+    p_inclure_bloques: true, p_statuts: statuts, ...(equipe ? { p_groupement: 'zone' } : {}),
+  }, true)
+
+  // Lignes jour par jour (une ligne par fiche côté agent, par date côté équipe).
+  const lignes: ReportRow[] = equipe ? (rapportEquipe.data?.par_jour ?? []) : (rapport.data?.lignes ?? []).map(l => ({ ...l, nb_fiches: 1 }))
+  const pret = equipe ? !!rapportEquipe.data : !!rapport.data
+  const busy = equipe ? rapportEquipe.busy : rapport.busy
+  const error = (equipe ? rapportEquipe.error : rapport.error) || ''
+  const collecte = somme(lignes, 'smart', mois.debut, mois.fin)
+  const commission = somme(lignes, 'commission', mois.debut, mois.fin)
+  const collectePrec = somme(lignes, 'smart', prec.debut, prec.fin)
+  const commissionPrec = somme(lignes, 'commission', prec.debut, prec.fin)
+  const totaux = equipe ? agregatsEquipe.data?.totaux : agregats.data
+  const couverture = tauxCouvertureSousPret(totaux)
+  const stockSousPret = totaux ? Number((totaux as Record<string, unknown>).total_clients_sous_pret ?? NaN) : NaN
+  const parcourusSousPret = totaux ? Number((totaux as Record<string, unknown>).total_sous_pret_parcourus ?? NaN) : NaN
+
+  // Rythme attendu = part des jours ouvrés du mois écoulée.
+  const rythme = Math.round(joursOuvres(mois.debut, todayLome()) / Math.max(1, joursOuvres(mois.debut, finMois(mois.debut))) * 100)
+  const contributions = equipe ? [] : (zones.data?.lignes.find(l => l.agent_id === agentId)?.contributions ?? zones.data?.lignes[0]?.contributions ?? [])
+  const zonesEquipe = equipe ? (zones.data?.lignes ?? []).filter(l => l.zone_id && Number(l.objectif) > 0) : []
+  const objZones = equipe ? zonesEquipe.reduce((s, z) => s + Number(z.objectif), 0) : contributions.reduce((s, c) => s + Number(c.objectif_zone || 0), 0)
+  const realZones = equipe ? zonesEquipe.reduce((s, z) => s + Number(z.realise), 0) : contributions.filter(c => Number(c.objectif_zone) > 0).reduce((s, c) => s + Number(c.realise_zone || 0), 0)
+  const tauxZones = objZones > 0 ? Math.round(realZones / objZones * 1000) / 10 : null
+  const tonZones = ton(tauxZones, rythme)
+  const maPart = !equipe && realZones > 0 ? Math.round(contributions.filter(c => Number(c.objectif_zone) > 0).reduce((s, c) => s + Number(c.realise || 0), 0) / realZones * 1000) / 10 : null
+
+  const evolution = Array.from({ length: 6 }, (_, i) => {
+    const d = moisDecale(debut6, i)
+    return { mois: d.slice(0, 7), realise: somme(lignes, serie, d, finMois(d)), objectif: 0 }
+  })
+  const membres = equipe ? [...(agregatsEquipe.data?.par_membre ?? [])].sort((a, b) => Number(b.total_smart) - Number(a.total_smart)) : []
+  const maxMembre = Math.max(1, ...membres.map(m => Number(m.total_smart)))
+
+  const card = isDark ? 'rounded-2xl border border-slate-700 bg-slate-800 p-5 text-slate-100' : 'rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-sm'
+  const sub = isDark ? 'text-slate-400' : 'text-slate-500'
+  const titre = equipe ? 'Tableau de bord de mon équipe' : 'Mon tableau de bord commercial'
+
+  return <section aria-label={titre} className="space-y-4">
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h2 className={'text-lg font-bold ' + (isDark ? 'text-white' : 'text-slate-900')}>{titre}</h2>
+        <p className={'text-xs ' + sub}>Mois en cours jusqu’à aujourd’hui · fiches validées · FCFA</p>
+      </div>
+      {chef && equipeId && <div role="group" aria-label="Périmètre" className={'flex rounded-xl border p-1 ' + (isDark ? 'border-slate-700' : 'border-slate-200')}>
+        {([['moi', 'Moi'], ['equipe', 'Mon équipe']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={scope === id} onClick={() => setScope(id)}
+          className={'rounded-lg px-3 py-1.5 text-sm font-semibold ' + (scope === id ? 'bg-blue-700 text-white' : isDark ? 'text-slate-300' : 'text-slate-600')}>{label}</button>)}
+      </div>}
+    </div>
+
+    {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    {busy && !pret && <p role="status" className={'text-sm ' + sub}>Chargement du tableau de bord…</p>}
+
+    {pret && <>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <article className="rounded-2xl bg-gradient-to-br from-blue-800 to-blue-950 p-5 text-white shadow-lg shadow-blue-900/20">
+          <div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase tracking-wider text-blue-200">Collecté</p><Wallet size={18} className="text-blue-300" /></div>
+          <p className="mt-3 text-3xl font-bold tabular-nums">{formatNumber(collecte)}<span className="ml-1 text-sm font-medium text-blue-200">F</span></p>
+          <p className="mt-3 flex flex-wrap items-center gap-1.5 text-xs"><Variation dark value={variation(collecte, collectePrec)} empty={collectePrec === 0 ? 'Rien le mois précédent à la même date' : '—'} libelle="vs même période du mois dernier" /></p>
+        </article>
+        <article className={card}>
+          <div className="flex items-center justify-between"><p className={'text-xs font-semibold uppercase tracking-wider ' + sub}>Commissions</p><Coins size={18} className={sub} /></div>
+          <p className="mt-3 text-3xl font-bold tabular-nums">{formatNumber(commission)}<span className={'ml-1 text-sm font-medium ' + sub}>F</span></p>
+          <p className="mt-3 flex flex-wrap items-center gap-1.5 text-xs"><Variation dark={isDark} value={variation(commission, commissionPrec)} empty={commissionPrec === 0 ? 'Rien le mois précédent à la même date' : '—'} libelle="vs même période du mois dernier" /></p>
+        </article>
+        <article className={card}>
+          <div className="flex items-center justify-between"><p className={'text-xs font-semibold uppercase tracking-wider ' + sub}>{equipe ? 'Objectifs des zones' : 'Progression de mes zones'}</p><Target size={18} className={sub} /></div>
+          <Gauge taux={tauxZones} rythme={rythme} tonCle={tonZones} />
+          <p className="text-center text-xs"><span className={'rounded-full px-2 py-0.5 font-semibold ' + TONS[tonZones].soft}>{TONS[tonZones].label}</span>{maPart !== null && <span className={'ml-2 ' + sub}>Ma part : {formatNumber(maPart)} %</span>}</p>
+        </article>
+        <article className={card}>
+          <div className="flex items-center justify-between"><p className={'text-xs font-semibold uppercase tracking-wider ' + sub}>Clients sous prêt</p><HandCoins size={18} className={sub} /></div>
+          <p className="mt-3 text-3xl font-bold tabular-nums">{couverture === null ? '—' : `${formatNumber(couverture)} %`}</p>
+          <p className={'mt-1 text-xs ' + sub}>Couverture : clients parcourus ÷ clients sous prêt</p>
+          {couverture !== null && <div className={'mt-2 h-2 overflow-hidden rounded-full ' + (isDark ? 'bg-slate-700' : 'bg-slate-100')}><div className={'h-full rounded-full ' + TONS[ton(couverture, rythme)].bar} style={{ width: `${Math.min(100, couverture)}%` }} /></div>}
+          <p className="mt-2 text-xs">{Number.isFinite(parcourusSousPret) ? <><strong className="tabular-nums">{formatNumber(parcourusSousPret)}</strong> parcourus</> : '—'}{Number.isFinite(stockSousPret) && <> sur <strong className="tabular-nums">{formatNumber(stockSousPret)}</strong> sous prêt</>}</p>
+        </article>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-3">
+        <article className={card + ' xl:col-span-2'}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 font-bold"><CalendarDays size={18} className="text-blue-500" />{serie === 'smart' ? 'Collecté' : 'Commissions'} jour par jour</h3>
+            <div role="group" aria-label="Série affichée" className={'flex rounded-lg border p-0.5 text-xs ' + (isDark ? 'border-slate-700' : 'border-slate-200')}>{([['smart', 'Collecté'], ['commission', 'Commissions']] as const).map(([id, label]) =>
+              <button key={id} type="button" aria-pressed={serie === id} onClick={() => setSerie(id)} className={'rounded-md px-2.5 py-1 font-semibold ' + (serie === id ? 'bg-blue-700 text-white' : isDark ? 'text-slate-300' : 'text-slate-600')}>{label}</button>)}</div>
+          </div>
+          <DailyBars rows={lignes.filter(l => String(l.date).slice(0, 10) >= mois.debut)} period={mois} champ={serie} dark={isDark} />
+        </article>
+        <article className={card}>
+          <h3 className="flex items-center gap-2 font-bold"><TrendingUp size={18} className="text-blue-500" />Évolution sur 6 mois</h3>
+          <p className={'text-xs ' + sub}>{serie === 'smart' ? 'Collecté' : 'Commissions'} par mois (le mois en cours s’arrête à aujourd’hui).</p>
+          <EvolutionChart points={evolution} dark={isDark} libelle={serie === 'smart' ? 'du collecté' : 'des commissions'} />
+        </article>
+      </div>
+
+      <div className={'grid gap-4 ' + (equipe ? 'xl:grid-cols-2' : '')}>
+        <article className={card}>
+          <h3 className="flex items-center gap-2 font-bold"><Target size={18} className="text-blue-500" />{equipe ? 'Zones de l’équipe' : 'Mes zones ce mois'}</h3>
+          <p className={'text-xs ' + sub}>Réalisé de la zone (tous collaborateurs) ÷ objectif de la zone en vigueur. Repère = rythme attendu ({rythme} % du mois ouvré écoulé).</p>
+          <ul className="mt-4 space-y-3">
+            {(equipe
+              ? zonesEquipe.map(z => ({ id: z.zone_id!, nom: `${z.zone_nom} #${z.zone_numero ?? ''}`, taux: z.taux, realise: Number(z.realise), objectif: Number(z.objectif), detail: (z.intervenants || []).slice(0, 3).map(i => `${i.prenom} ${i.nom}`).join(', ') }))
+              : contributions.map(c => ({ id: c.zone_id, nom: `${c.zone_nom} #${c.zone_numero ?? ''}`, taux: c.taux_zone, realise: Number(c.realise_zone), objectif: Number(c.objectif_zone), detail: c.part === null ? '' : `Ma part : ${formatNumber(c.part)} % · ${formatNumber(Number(c.realise))} F` }))
+            ).map(z => { const t = ton(z.taux, rythme); return <li key={z.id}>
+              <div className="flex items-baseline justify-between gap-2 text-sm"><span className="font-semibold">{z.nom}</span><span className={'font-bold tabular-nums ' + TONS[t].text}>{z.taux === null ? 'Sans objectif' : `${formatNumber(z.taux)} %`}</span></div>
+              <div className={'relative mt-1.5 h-2.5 rounded-full ' + (isDark ? 'bg-slate-700' : 'bg-slate-100')}>
+                <div className={'h-full rounded-full ' + TONS[t].bar} style={{ width: `${Math.min(100, Math.max(0, Number(z.taux ?? 0)))}%` }} />
+                <span className={'absolute -top-1 h-4 border-l-2 ' + (isDark ? 'border-slate-300' : 'border-slate-700')} style={{ left: `${Math.min(100, rythme)}%` }} title={`Rythme attendu : ${rythme} %`} />
+              </div>
+              <p className={'mt-1 text-xs ' + sub}>{formatNumber(z.realise)} F{z.objectif > 0 && <> sur {formatNumber(z.objectif)} F</>}{z.detail && <> · {z.detail}</>}</p>
+            </li> })}
+            {(equipe ? zonesEquipe.length : contributions.length) === 0 && <li className={'text-sm ' + sub}>{zones.busy ? 'Chargement…' : equipe ? 'Aucune zone avec objectif pour l’équipe ce mois-ci.' : 'Aucune fiche en zone ce mois-ci.'}</li>}
+          </ul>
+          <p className={'mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs ' + sub}>{(['vert', 'bleu', 'orange', 'rouge'] as const).map(k => <span key={k} className="flex items-center gap-1.5"><span className={'h-2.5 w-2.5 rounded-full ' + TONS[k].bar} />{TONS[k].label}</span>)}</p>
+        </article>
+        {equipe && <article className={card}>
+          <h3 className="flex items-center gap-2 font-bold"><Users size={18} className="text-blue-500" />Classement de l’équipe</h3>
+          <p className={'text-xs ' + sub}>Collecté validé du mois en cours.</p>
+          <ol className="mt-4 space-y-2.5">
+            {membres.map((m, i) => <li key={m.agent_id} className="text-sm">
+              <div className="flex items-baseline justify-between gap-2"><span><span className={'mr-2 tabular-nums ' + sub}>{i + 1}.</span><span className="font-semibold">{m.prenom} {m.nom}</span>{m.est_chef && <span className={'ml-1 text-xs ' + sub}>· Chef</span>}{!m.actif && <span className={'ml-1 text-xs ' + sub}>· inactif</span>}</span><span className="font-bold tabular-nums">{formatNumber(Number(m.total_smart))} F</span></div>
+              <div className={'mt-1 h-2 rounded-full ' + (isDark ? 'bg-slate-700' : 'bg-slate-100')}><div className={'h-full rounded-full ' + (i === 0 && Number(m.total_smart) > 0 ? 'bg-blue-700' : 'bg-blue-400')} style={{ width: `${Number(m.total_smart) / maxMembre * 100}%` }} /></div>
+            </li>)}
+            {membres.length === 0 && <li className={'text-sm ' + sub}>{agregatsEquipe.busy ? 'Chargement…' : 'Aucun membre.'}</li>}
+          </ol>
+        </article>}
+      </div>
+    </>}
+  </section>
+}

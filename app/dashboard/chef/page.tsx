@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { getCurrentUserSafely, redirectToLogin, signOutAndClear, supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
 import AgentInsights from '@/components/AgentInsights'
+import CommercialOverview from '@/components/CommercialOverview'
 import AgentExportButtons from '@/components/AgentExportButtons'
 import TeamWorkspace from '@/components/TeamWorkspace'
 import ZoneDashboard from '@/components/ZoneDashboard'
@@ -481,6 +482,7 @@ export default function DashboardChef() {
           </section>
           {fichesError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{fichesError}</p>}
           <button type="button" onClick={() => setActiveTab('equipe')} className="w-full rounded-2xl border p-5 text-left flex items-center justify-between gap-3" style={{ backgroundColor: card, borderColor: border, color: text }}><div><h2 className="font-bold">Le suivi de votre équipe</h2><p className="mt-1 text-sm" style={{ color: sub }}>{!agent?.equipe_id ? 'Aucune équipe rattachée' : pending.error ? 'Compteurs indisponibles — ouvrir pour réessayer' : pending.data ? `${pending.data.compteurs.en_attente} en attente · ${pending.data.compteurs.a_corriger} à corriger` : 'Actualisation des compteurs…'}</p></div><ArrowRight size={20} /></button>
+          <CommercialOverview agentId={agent.id} equipeId={agent.equipe_id} chef isDark={isDark} />
           <AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="home" isDark={isDark} sansObjectifs />
         </>}
 
@@ -555,7 +557,7 @@ export default function DashboardChef() {
                       </div>
                       <div className="grid grid-cols-3 gap-2 mb-3">
                         {[
-                          { label: 'SMART', value: `${(fiche.montant_smart ?? fiche.montant_mobilise ?? 0).toLocaleString()}F` },
+                          { label: 'Collecté', value: `${(fiche.montant_smart ?? fiche.montant_mobilise ?? 0).toLocaleString()}F` },
                           { label: 'Caisse', value: `${(fiche.montant_caisse ?? fiche.montant_rapporte ?? 0).toLocaleString()}F` },
                           { label: 'Commission', value: `${(fiche.commission_jour || 0).toLocaleString()}F` },
                           { label: 'Comptes DAT', value: fiche.comptes_ouverts_dat ?? fiche.comptes_ouverts ?? 0 },
@@ -668,7 +670,7 @@ export default function DashboardChef() {
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div className="rounded-xl p-2" style={{ backgroundColor: isDark ? '#0f172a' : '#f8fafc' }}>
-                          <div className="text-xs" style={{ color: sub }}>SMART (théorique)</div>
+                          <div className="text-xs" style={{ color: sub }}>Collecté (théorique)</div>
                           <div className="font-semibold text-sm" style={{ color: text }}>
                             {(fiche.montant_smart ?? fiche.montant_mobilise ?? 0).toLocaleString()} F
                           </div>
@@ -1044,7 +1046,7 @@ export default function DashboardChef() {
       {showMore && <div className="fixed inset-0 z-40 bg-slate-950/30" onClick={() => setShowMore(false)}><div className="absolute bottom-24 right-4 left-4 sm:left-auto sm:w-80 rounded-2xl border p-3 shadow-xl" style={{ backgroundColor: card, borderColor: border }} onClick={e => e.stopPropagation()}>{([{ key: 'objectifs', label: 'Objectifs équipe' }, { key: 'manquants', label: 'Écarts et régularisations' }, { key: 'messages', label: `Messages${messagesNonLus ? ` (${messagesNonLus})` : ''}` }, { key: 'profil', label: 'Mon profil' }] as const).map(t => <button type="button" key={t.key} onClick={() => { setActiveTab(t.key); setShowMore(false) }} className="block w-full rounded-xl px-4 py-3 text-left text-sm font-semibold hover:bg-blue-50 hover:text-blue-900" style={{ color: text }}>{t.label}</button>)}</div></div>}
       <nav aria-label="Navigation chef" className="fixed bottom-0 left-0 right-0 z-40 border-t shadow-lg" style={{ backgroundColor: card, borderColor: border, paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <div className="max-w-6xl mx-auto flex">
-          {[{ key: 'accueil', label: 'Accueil', Icon: Home }, { key: 'fiches', label: 'Mes fiches', Icon: Files }, { key: 'equipe', label: 'Équipe', Icon: Users }, { key: 'performance', label: 'Statistiques', Icon: ChartNoAxesCombined }, { key: 'plus', label: 'Plus', Icon: Menu }].map(t => <button key={t.key} type="button" aria-current={activeTab === t.key ? 'page' : undefined} onClick={() => t.key === 'plus' ? setShowMore(v => !v) : setActiveTab(t.key as ActiveTab)} className="relative flex-1 flex flex-col items-center gap-1.5 py-3 text-xs font-semibold" style={{ color: activeTab === t.key ? '#2563eb' : sub }}><t.Icon size={21} /><span>{t.label}</span>{t.key === 'equipe' && pending.data && pending.data.compteurs.en_attente > 0 && <span className="absolute top-1 right-1/4 rounded-full bg-blue-900 px-1.5 text-xs text-white">{pending.data.compteurs.en_attente}</span>}</button>)}
+          {[{ key: 'accueil', label: 'Accueil', Icon: Home }, { key: 'fiches', label: 'Mes fiches', Icon: Files }, { key: 'equipe', label: 'Équipe', Icon: Users }, { key: 'performance', label: 'Statistiques', Icon: ChartNoAxesCombined }, { key: 'plus', label: 'Plus', Icon: Menu }].map(t => <button key={t.key} type="button" aria-current={activeTab === t.key ? 'page' : undefined} onClick={() => t.key === 'plus' ? setShowMore(v => !v) : setActiveTab(t.key as ActiveTab)} className="relative flex-1 flex flex-col items-center gap-1.5 py-3 text-[13px] font-semibold" style={{ color: activeTab === t.key ? '#2563eb' : sub }}><t.Icon size={21} /><span>{t.label}</span>{t.key === 'equipe' && pending.data && pending.data.compteurs.en_attente > 0 && <span className="absolute top-1 right-1/4 rounded-full bg-blue-900 px-1.5 text-xs text-white">{pending.data.compteurs.en_attente}</span>}</button>)}
         </div>
       </nav>
 
@@ -1099,7 +1101,7 @@ export default function DashboardChef() {
                   Fiche du {new Date(validationFiche.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}{zoneCourte(validationFiche.zone_id) && <> · {zoneCourte(validationFiche.zone_id)}</>}
                 </div>
                 <div className="text-xs mt-0.5" style={{ color: '#818387' }}>
-                  SMART {(validationFiche.montant_smart ?? validationFiche.montant_mobilise ?? 0).toLocaleString()} F ·
+                  Collecté {(validationFiche.montant_smart ?? validationFiche.montant_mobilise ?? 0).toLocaleString()} F ·
                   Caisse {(validationFiche.montant_caisse ?? validationFiche.montant_rapporte ?? 0).toLocaleString()} F ·
                   {(validationFiche.comptes_ouverts_dat ?? validationFiche.comptes_ouverts ?? 0)} comptes DAT
                 </div>

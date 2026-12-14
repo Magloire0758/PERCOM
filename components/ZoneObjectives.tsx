@@ -4,10 +4,12 @@ import { supabase, getAccessTokenSafely } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/supabase-pagination'
 import { assertRpc, formatNumber, todayLome, validDate } from '@/lib/agent-reporting'
 import { networkPanel as panel, networkInput as input, networkButton as button } from './network-ui'
+import { EtatBadge } from './ZoneDashboard'
+import ZoneAssignmentHistoryDialog from './ZoneAssignmentHistory'
 
 // Indicateurs mensuels saisis par zone (mapping validé — cf. PERCOM-OBJECTIFS-ZONES-MODELE).
 const ZONE_TARGETS = [
-  ['cible_montant_smart', 'Collecte', true],
+  ['cible_montant_smart', 'Collecté', true],
   ['cible_commissions', 'Commission', true],
   ['cible_adhesions', 'Adhésion Tontine', false],
   ['cible_reactivations_nb', 'Réactivation', false],
@@ -31,7 +33,9 @@ function premierDuMoisSuivant(ref: string) {
 
 export default function ZoneObjectives({ agencies, admin = false, fixedAgencyId }: { agencies: Agency[]; admin?: boolean; fixedAgencyId?: string }) {
   const [agency, setAgency] = useState(fixedAgencyId || '')
-  const [zones, setZones] = useState<Zone[]>([])
+  const [toutesZones, setZones] = useState<Zone[]>([])
+  const [etat, setEtat] = useState<'actives' | 'inactives' | 'toutes'>('actives')
+  const [affectations, setAffectations] = useState<Zone | null>(null)
   const [versions, setVersions] = useState<Record<string, ZoneGoal[]>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -49,7 +53,7 @@ export default function ZoneObjectives({ agencies, admin = false, fixedAgencyId 
     const id = ++sequence.current
     setBusy(true); setError('')
     try {
-      const z = await fetchAllRows<Zone>((from, to) => supabase.from('zones').select('id,nom,numero,actif').eq('agence_id', agency).eq('actif', true).order('numero').range(from, to))
+      const z = await fetchAllRows<Zone>((from, to) => supabase.from('zones').select('id,nom,numero,actif').eq('agence_id', agency).order('numero').range(from, to))
       if (z.error) throw new Error('Zones indisponibles.')
       const zoneIds = (z.data || []).map(x => x.id)
       const g = zoneIds.length ? await fetchAllRows<ZoneGoal>((from, to) => supabase.from('objectifs_zones').select('*').in('zone_id', zoneIds).neq('statut', 'supprime').order('date_debut', { ascending: false }).range(from, to)) : { data: [], error: null }
@@ -66,6 +70,9 @@ export default function ZoneObjectives({ agencies, admin = false, fixedAgencyId 
   useEffect(() => { const t = setTimeout(() => void load(), 0); return () => { clearTimeout(t); cancel() } }, [load, cancel])
 
   const ref = validDate(reference) ? reference : todayLome()
+  // Retours RI : les zones inactives restent consultables (historique de leurs objectifs).
+  const zones = etat === 'toutes' ? toutesZones : toutesZones.filter(z => z.actif === (etat === 'actives'))
+  const nbInactives = toutesZones.filter(z => !z.actif).length
   const current = (zoneId: string) => (versions[zoneId] || []).find(g => enVigueur(g, ref))
   const factor = SCALES.find(s => s[0] === scale)![2]
   const value = (g: ZoneGoal | undefined, key: string) => g ? Number(g[key] ?? 0) * factor : null
@@ -83,19 +90,24 @@ export default function ZoneObjectives({ agencies, admin = false, fixedAgencyId 
         </div>
         {admin && !fixedAgencyId && <button className={button} onClick={() => setImporting(true)}>Importer un fichier Excel</button>}
       </div>
-      <div className="mt-5 grid gap-3 sm:grid-cols-3">
-        {!fixedAgencyId && <label className="text-xs text-slate-500">Agence
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {!fixedAgencyId && <label className="text-sm font-medium text-slate-600">Agence
           <select aria-label="Agence" className={input + ' mt-1'} value={agency} onChange={e => setAgency(e.target.value)}>
             <option value="">Choisir une agence…</option>
             {agencies.map(a => <option key={a.id} value={a.id}>{a.nom}{a.actif ? '' : ' · inactive'}</option>)}
           </select>
         </label>}
-        <label className="text-xs text-slate-500">Objectifs en vigueur au
+        <label className="text-sm font-medium text-slate-600">Objectifs en vigueur au
           <input aria-label="Objectifs en vigueur au" type="date" className={input + ' mt-1'} value={reference} onChange={e => setReference(e.target.value)} />
         </label>
-        <label className="text-xs text-slate-500">Échelle d’affichage
+        <label className="text-sm font-medium text-slate-600">Échelle d’affichage
           <select aria-label="Échelle" className={input + ' mt-1'} value={scale} onChange={e => setScale(e.target.value as typeof scale)}>
             {SCALES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-medium text-slate-600">État des zones
+          <select aria-label="État des zones" className={input + ' mt-1'} value={etat} onChange={e => { setEtat(e.target.value as typeof etat); setSelection(new Set()) }}>
+            <option value="actives">Actives</option><option value="inactives">Inactives{nbInactives ? ` (${nbInactives})` : ''}</option><option value="toutes">Toutes</option>
           </select>
         </label>
       </div>
@@ -116,6 +128,7 @@ export default function ZoneObjectives({ agencies, admin = false, fixedAgencyId 
           <thead><tr>
             <th className="w-8 border-b px-3 py-3"><input type="checkbox" aria-label="Sélectionner toutes les zones" checked={toutCoche} onChange={() => setSelection(toutCoche ? new Set() : new Set(zones.map(z => z.id)))} /></th>
             <th className="whitespace-nowrap border-b px-3 py-3 text-xs font-semibold text-slate-500">Zone</th>
+            <th className="whitespace-nowrap border-b px-3 py-3 text-xs font-semibold text-slate-500">État</th>
             <th className="whitespace-nowrap border-b px-3 py-3 text-xs font-semibold text-slate-500">En vigueur</th>
             {ZONE_TARGETS.map(([key, label, money]) => <th key={key} className="whitespace-nowrap border-b px-3 py-3 text-right text-xs font-semibold text-slate-500">{label}{money ? ' (F)' : ''}</th>)}
             <th className="border-b px-3 py-3 text-xs font-semibold text-slate-500">Actions</th>
@@ -124,18 +137,20 @@ export default function ZoneObjectives({ agencies, admin = false, fixedAgencyId 
             {zones.map(z => { const g = current(z.id); const n = (versions[z.id] || []).length; return <tr key={z.id} className={'border-b border-slate-100 hover:bg-slate-50' + (selection.has(z.id) ? ' bg-blue-50/60' : '')}>
               <td className="px-3 py-3"><input type="checkbox" aria-label={`Sélectionner ${z.nom}`} checked={selection.has(z.id)} onChange={() => cocher(z.id)} /></td>
               <td className="px-3 py-3"><strong>{z.nom}</strong><span className="ml-1 text-xs text-slate-400">#{z.numero}</span></td>
+              <td className="px-3 py-3"><EtatBadge actif={z.actif} /></td>
               <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-500">{g ? `${frDate(g.date_debut)} → ${frDate(g.date_fin)}` : <span className="text-amber-700">Sans objectif</span>}</td>
               {ZONE_TARGETS.map(([key]) => { const v = value(g, key); return <td key={key} className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{v === null ? '—' : formatNumber(v)}</td> })}
               <td className="px-3 py-3"><div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold">
                 <button className="whitespace-nowrap text-blue-700" onClick={() => setEdit({ zone: z, mode: 'version' })}>Nouvel objectif</button>
                 {g && <button className="whitespace-nowrap text-slate-600" onClick={() => setEdit({ zone: z, mode: 'corriger' })}>Corriger</button>}
                 {n > 0 && <button className="whitespace-nowrap text-slate-600" onClick={() => setHistory(z)}>Historique ({n})</button>}
+                <button className="whitespace-nowrap text-slate-600" onClick={() => setAffectations(z)}>Affectations</button>
               </div></td>
             </tr> })}
-            {zones.length === 0 && <tr><td colSpan={ZONE_TARGETS.length + 4} className="px-3 py-6 text-sm text-slate-500">Aucune zone active dans cette agence.</td></tr>}
+            {zones.length === 0 && <tr><td colSpan={ZONE_TARGETS.length + 5} className="px-3 py-6 text-sm text-slate-500">{etat === 'inactives' ? 'Aucune zone inactive dans cette agence.' : etat === 'actives' ? 'Aucune zone active dans cette agence.' : 'Aucune zone dans cette agence.'}</td></tr>}
           </tbody>
           {zones.length > 0 && <tfoot><tr className="border-t-2 border-slate-300 font-semibold">
-            <td className="px-3 py-3" /><td className="px-3 py-3">Total agence</td><td className="px-3 py-3" />
+            <td className="px-3 py-3" /><td className="px-3 py-3">{etat === 'actives' ? 'Total agence' : 'Total des zones affichées'}</td><td className="px-3 py-3" /><td className="px-3 py-3" />
             {ZONE_TARGETS.map(([key]) => <td key={key} className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{formatNumber(totals[key])}</td>)}
             <td className="px-3 py-3" />
           </tr></tfoot>}
@@ -147,6 +162,7 @@ export default function ZoneObjectives({ agencies, admin = false, fixedAgencyId 
     {edit && <ZoneGoalEditor key={edit.zone.id + edit.mode} zone={edit.zone} mode={edit.mode} reference={ref} existing={current(edit.zone.id)} close={() => setEdit(null)} done={() => { setEdit(null); void load() }} />}
     {bulk && <BulkGoalEditor zones={zones.filter(z => selection.has(z.id))} reference={ref} current={current} close={() => setBulk(false)} done={() => { setBulk(false); setSelection(new Set()); void load() }} />}
     {history && <ZoneGoalHistory zone={history} versions={versions[history.id] || []} reference={ref} close={() => setHistory(null)} />}
+    {affectations && <ZoneAssignmentHistoryDialog titre={`Affectations · ${affectations.nom} #${affectations.numero}`} filtre={{ zoneId: affectations.id }} vue="zone" close={() => setAffectations(null)} />}
     {importing && <ImportZonesDialog close={() => setImporting(false)} done={() => void load()} />}
   </div>
 }
@@ -435,16 +451,16 @@ function BulkGoalEditor({ zones, reference, current, close, done }: { zones: Zon
           </div>
         </> : <>
           <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 p-3">
-            <label className="text-xs text-slate-500">Indicateur
+            <label className="text-sm font-medium text-slate-600">Indicateur
               <select className={input + ' mt-1'} value={outilChamp} onChange={e => setOutilChamp(e.target.value as typeof outilChamp)}>
                 <option value="tous">Tous les indicateurs</option>
                 {ZONE_TARGETS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
               </select>
             </label>
-            <label className="text-xs text-slate-500">Même valeur pour toutes
+            <label className="text-sm font-medium text-slate-600">Même valeur pour toutes
               <span className="mt-1 flex gap-2"><input type="number" min="0" className={input + ' w-32'} value={outilValeur} onChange={e => setOutilValeur(e.target.value)} /><button type="button" className={button} onClick={appliquerValeur}>Appliquer</button></span>
             </label>
-            <label className="text-xs text-slate-500">Ajuster de (%)
+            <label className="text-sm font-medium text-slate-600">Ajuster de (%)
               <span className="mt-1 flex gap-2"><input type="number" step="0.1" placeholder="ex. 10 ou -5" className={input + ' w-32'} value={outilPct} onChange={e => setOutilPct(e.target.value)} /><button type="button" className={button} onClick={appliquerPct}>Appliquer</button></span>
             </label>
           </div>

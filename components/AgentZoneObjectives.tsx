@@ -41,21 +41,21 @@ export default function AgentZoneObjectives({ agentId, isDark = false }: { agent
       <p className="mt-1 text-sm" style={{ color: sub }}>Votre réalisé (fiches validées) et votre part dans chaque zone où vous avez travaillé, comparés à l’objectif de la zone en vigueur sur la période.</p>
     </div>
     <div className="mt-4 flex flex-wrap gap-3">
-      <label className="text-xs" style={{ color: sub }}>Indicateur
+      <label className="text-sm font-medium" style={{ color: sub }}>Indicateur
         <select aria-label="Indicateur" value={champ} onChange={e => setChamp(e.target.value as typeof champ)} className={field} style={fieldStyle}>
           {ZONE_INDICATORS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
-      <label className="text-xs" style={{ color: sub }}>Période
+      <label className="text-sm font-medium" style={{ color: sub }}>Période
         <select aria-label="Période" value={periodicite} onChange={e => setPeriodicite(e.target.value as typeof periodicite)} className={field} style={fieldStyle}>
           <option value="journalier">Jour</option><option value="mensuel">Mois</option><option value="annuel">Année</option>
         </select>
       </label>
       {periodicite === 'journalier'
-        ? <label className="text-xs" style={{ color: sub }}>Jour<input aria-label="Jour" type="date" value={jour} onChange={e => setJour(e.target.value)} className={field} style={fieldStyle} /></label>
+        ? <label className="text-sm font-medium" style={{ color: sub }}>Jour<input aria-label="Jour" type="date" value={jour} onChange={e => setJour(e.target.value)} className={field} style={fieldStyle} /></label>
         : periodicite === 'annuel'
-          ? <label className="text-xs" style={{ color: sub }}>Année<input aria-label="Année" type="number" min="2000" max="2100" value={year} onChange={e => setYear(e.target.value)} className={field} style={fieldStyle} /></label>
-          : <label className="text-xs" style={{ color: sub }}>Mois<input aria-label="Mois" type="month" value={month} onChange={e => setMonth(e.target.value)} className={field} style={fieldStyle} /></label>}
+          ? <label className="text-sm font-medium" style={{ color: sub }}>Année<input aria-label="Année" type="number" min="2000" max="2100" value={year} onChange={e => setYear(e.target.value)} className={field} style={fieldStyle} /></label>
+          : <label className="text-sm font-medium" style={{ color: sub }}>Mois<input aria-label="Mois" type="month" value={month} onChange={e => setMonth(e.target.value)} className={field} style={fieldStyle} /></label>}
     </div>
 
     {!valid && <p role="alert" className="mt-4 text-sm text-red-600">Période invalide.</p>}

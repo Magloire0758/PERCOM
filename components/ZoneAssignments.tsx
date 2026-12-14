@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { fetchAllRows } from '@/lib/supabase-pagination'
 import { assertRpc } from '@/lib/agent-reporting'
 import { networkPanel as panel, networkInput as input, networkButton as button, type Directory } from './network-ui'
+import { AffectationsTable } from './ZoneAssignmentHistory'
 
 // Affectation agents ↔ zones. Admin uniquement (RPC admin_gerer_zones_agent).
 // Prérequis des objectifs dérivés : l'objectif d'un agent = somme de ses zones.
@@ -17,6 +18,7 @@ export default function ZoneAssignments({ directory }: { directory: Directory })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [edit, setEdit] = useState<Member | null>(null)
+  const [revision, setRevision] = useState(0)
   const sequence = useRef(0)
 
   const agents = directory.members.filter(m => m.agence_id === agency && ['agent', 'chef'].includes(m.role))
@@ -95,9 +97,15 @@ export default function ZoneAssignments({ directory }: { directory: Directory })
         <h3 className="font-bold">Zones sans agent</h3>
         <p className="mt-2 flex flex-wrap gap-1">{zonesSansAgent.map(z => <span key={z.id} className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">{z.nom} #{z.numero}</span>)}</p>
       </section>}
+
+      <section className={panel + ' min-w-0'}>
+        <h3 className="font-bold">Historique des affectations</h3>
+        <p className="mb-4 mt-1 text-sm text-slate-500">Qui a été affecté à quelle zone, et sur quelle période. Chaque affectation ou retrait est daté automatiquement.</p>
+        <AffectationsTable filtre={{ agenceId: agency }} vue="agence" revision={revision} />
+      </section>
     </>}
 
-    {edit && <AssignEditor agent={edit} zones={zones} current={links[edit.id] || []} close={() => setEdit(null)} done={() => { setEdit(null); void load() }} />}
+    {edit && <AssignEditor agent={edit} zones={zones} current={links[edit.id] || []} close={() => setEdit(null)} done={() => { setEdit(null); setRevision(r => r + 1); void load() }} />}
   </div>
 }
 

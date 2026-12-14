@@ -5,6 +5,7 @@ import { getCurrentUserSafely, redirectToLogin, signOutAndClear, supabase } from
 import { useRouter } from 'next/navigation'
 import FicheDetail from '@/components/FicheDetail'
 import AgentInsights from '@/components/AgentInsights'
+import CommercialOverview from '@/components/CommercialOverview'
 import AgentZoneObjectives from '@/components/AgentZoneObjectives'
 import AgentExportButtons from '@/components/AgentExportButtons'
 import EcartHistorique from '@/components/EcartHistorique'   // ← AJOUTER
@@ -611,6 +612,7 @@ export default function DashboardAgent() {
               <span className="text-lg" style={{ color: sub }}>→</span>
             </button>
 
+            <CommercialOverview agentId={agent.id} isDark={isDark} />
             <AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="home" isDark={isDark} sansObjectifs />
 
             {ficheDuJour && <div className="rounded-2xl p-4 space-y-2" style={{ backgroundColor: card, color: text }}>
@@ -691,7 +693,7 @@ export default function DashboardAgent() {
                       {new Date(fiche.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
                     </div>
                     <div className="text-xs mt-0.5" style={{ color: sub }}>
-                      {zoneCourte(fiche.zone_id) && <>{zoneCourte(fiche.zone_id)} · </>}SMART {(fiche.montant_smart ?? fiche.montant_mobilise ?? 0).toLocaleString()} F
+                      {zoneCourte(fiche.zone_id) && <>{zoneCourte(fiche.zone_id)} · </>}Collecté {(fiche.montant_smart ?? fiche.montant_mobilise ?? 0).toLocaleString()} F
                     </div>
                   </div>
                   <div className="flex gap-1 flex-wrap justify-end">
@@ -714,7 +716,7 @@ export default function DashboardAgent() {
                 {/* Mini stats */}
                 <div className="grid grid-cols-4 gap-1">
                   {[
-                    { label: 'SMART', value: ((fiche.montant_smart ?? fiche.montant_mobilise ?? 0) / 1000).toFixed(0) + 'k' },
+                    { label: 'Collecté', value: ((fiche.montant_smart ?? fiche.montant_mobilise ?? 0) / 1000).toFixed(0) + 'k' },
                     { label: 'Caisse', value: ((fiche.montant_caisse ?? fiche.montant_rapporte ?? 0) / 1000).toFixed(0) + 'k' },
                     { label: 'Réact. effectives', value: fiche.reactivations?.filter((r: { reactif: boolean }) => r.reactif === true).length || 0 },
                     { label: 'Augm.', value: fiche.augmentations_mise?.length || 0 },
@@ -833,7 +835,7 @@ export default function DashboardAgent() {
 
                       <div className="grid grid-cols-2 gap-2">
                         <div className="rounded-xl p-2" style={{ backgroundColor: isDark ? '#0f172a' : '#f8fafc' }}>
-                          <div className="text-xs" style={{ color: sub }}>SMART (théorique)</div>
+                          <div className="text-xs" style={{ color: sub }}>Collecté (théorique)</div>
                           <div className="font-semibold text-sm" style={{ color: text }}>
                             {(fiche.montant_smart ?? fiche.montant_mobilise ?? 0).toLocaleString()} F
                           </div>
@@ -1210,7 +1212,7 @@ export default function DashboardAgent() {
           ].map(t => (
             <button key={t.key} type="button"
               onClick={() => setActiveTab(t.key as ActiveTab)}
-              className="flex-1 flex flex-col items-center py-2.5 text-xs font-medium transition-all relative">
+              className="flex-1 flex flex-col items-center py-2.5 text-[13px] font-semibold transition-all relative">
               <span className="text-xl mb-0.5">{t.icon}</span>
               <span style={{ color: activeTab === t.key ? '#2A4E94' : sub }}>{t.label}</span>
               {t.badge && t.badge > 0 && (
