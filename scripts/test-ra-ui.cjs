@@ -35,6 +35,7 @@ async function main(){
           const all=rows.filter(r=>!args.p_membre_id||r.agent_id===args.p_membre_id),filtered=all.filter(r=>(args.p_statuts||['en_attente','a_corriger']).includes(r.statut)),size=args.p_taille||20,page=args.p_page||1
           body={ok:true,page,taille:size,total_filtre:filtered.length,compteurs:{en_attente:all.filter(r=>r.statut==='en_attente').length,a_corriger:all.filter(r=>r.statut==='a_corriger').length,validees:all.filter(r=>r.statut==='validee').length},fiches:filtered.slice((page-1)*size,page*size)}
         }
+        if(name==='ecarts_gestion')body={ok:true,total_filtre:1,compteurs:{nb_ouverts:1,total_restant:30,nb_soldes:0,nb_total:1,total_saisi:100,total_regularise:70,anciennete:{j0_7:{nb:0,montant:0},j8_30:{nb:1,montant:30},j31_plus:{nb:0,montant:0}}},par_collaborateur:[],lignes:[{fiche_id:rows[0].fiche_id,agent_id:member,prenom:'Compte',nom:'Suspendu test',agence_nom:'Agence test',equipe_nom:null,date:'2026-09-01',zone:null,anciennete_jours:10,smart:100,caisse:0,montant:100,regularise:70,restant:30,derniere_regularisation:null,fiche:{montant_smart:100,montant_caisse:0,montant_regularise:70}}]}
         if(name==='rapport_fiche_journaliere'){const r=rows.find(r=>r.fiche_id===args.p_fiche_id);body={ok:true,entete:{agent:'Compte Suspendu test',agence:'Agence Démonstration',equipe:null,date:r.date,statut:r.statut},montants:{smart:500,caisse:450,ecart_initial:50,type_ecart:'manquant',regularise:20,restant:30,surplus_restant:0,commission:0},activite:{comptes_dat:0},reactivations:[],augmentations:[],assurances:[]}}
         if(name==='traiter_validation_fiche'){decisions++;await new Promise(r=>setTimeout(r,200));rows=rows.map(r=>r.fiche_id===args.p_fiche_id?{...r,statut:args.p_action==='valider'?'validee':'a_corriger'}:r);body={ok:true}}
       }else if(u.pathname.endsWith('/agents')){
@@ -101,7 +102,7 @@ async function main(){
     assert.equal(await page.getByRole('button',{name:'Confirmer la décision'}).isDisabled(),true)
     await page.getByRole('textbox',{name:'Commentaire'}).fill('Merci de vérifier la caisse.')
     await page.getByRole('button',{name:'Confirmer la décision'}).click();await page.getByRole('dialog').waitFor({state:'hidden'});assert.equal(decisions,1)
-    await nav.getByRole('button',{name:'Écarts & alertes'}).click();await page.getByText('30 F',{exact:true}).first().waitFor()
+    await nav.getByRole('button',{name:'Manquants'}).click();await page.getByText('30 F',{exact:true}).first().waitFor()
     await nav.getByRole('button',{name:'Objectifs',exact:true}).click();await page.getByRole('button',{name:'Modifier Objectif septembre'}).waitFor().catch(async e=>{await page.screenshot({path:'.next/lot7-validation/failure.png',fullPage:true}); console.log((await page.locator('main').innerText()).slice(0,2500)); console.log(errors); throw e})
     await page.getByRole('button',{name:'Modifier Objectif septembre'}).click();assert.equal(await page.getByLabel('Début',{exact:true}).inputValue(),'2026-09-01')
     await page.getByRole('button',{name:'Enregistrer l’objectif'}).click();await page.getByText('Objectif non enregistré. Vérifiez vos droits et réessayez.',{exact:true}).waitFor();await page.getByRole('button',{name:'Fermer',exact:true}).click()

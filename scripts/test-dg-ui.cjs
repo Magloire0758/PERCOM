@@ -26,6 +26,7 @@ async function main(){
         if(name==='rapport_reseau')body={...network,periode:{debut:args.p_date_debut,fin:args.p_date_fin},statuts:args.p_statuts,filtres:{agence_id:args.p_agence_id,equipe_id:args.p_equipe_id,membre_id:args.p_membre_id,agence_active:args.p_agence_active}}
         else if(name==='classement_reseau')body={ok:true,classement:[{rang:1,agence_nom:'Agence test',total_smart:1000}]}
         else if(name==='reseau_file_traitement')body={ok:true,total_filtre:21,compteurs:{en_attente:21,a_corriger:0,validees:0},fiches:[{fiche_id:id,agent_id:member,prenom:'Collecteur',nom:'Test',date:'2026-09-20',agence_nom:'Agence test',statut:'en_attente',smart:100,caisse:90},{fiche_id:member,agent_id:member,prenom:'Autre',nom:'Collecteur',date:'2026-09-19',agence_nom:'Agence test',statut:'en_attente',smart:100,caisse:90}]}
+        else if(name==='ecarts_gestion')body={ok:true,total_filtre:1,compteurs:{nb_ouverts:1,total_restant:10,nb_soldes:0,nb_total:1,total_saisi:10,total_regularise:0,anciennete:{j0_7:{nb:0,montant:0},j8_30:{nb:1,montant:10},j31_plus:{nb:0,montant:0}}},par_collaborateur:[],lignes:[{fiche_id:id,agent_id:member,prenom:'Collecteur',nom:'Test',agence_nom:'Agence test',equipe_nom:null,date:'2026-09-01',zone:null,anciennete_jours:10,smart:100,caisse:0,montant:10,regularise:0,restant:10,derniere_regularisation:null,fiche:{montant_smart:100,montant_caisse:0,montant_regularise:0}}]}
         else if(name==='ecarts_ouverts')body={ok:true,total_filtre:1,compteurs:{nb_manquants_ouverts:1,nb_surplus_ouverts:0,total_manquant_restant:10,total_surplus_restant:0},ecarts:[{fiche_id:id,agent_id:member,prenom:'Collecteur',nom:'Test',date:'2026-09-20',smart:100,caisse:90,manquant_restant:10,surplus_restant:0}]}
         else if(name==='rapport_fiche_journaliere')body={ok:true,entete:{agent:'Collecteur Test',agence:'Agence test',equipe:'Équipe test',date:'2026-09-20',statut:'en_attente'},montants:{smart:100,caisse:90,regularise:0,restant:10,surplus_restant:0},activite:{},reactivations:[],augmentations:[],assurances:[]}
         else if(name==='objectifs_collectifs' || name==='agent_objectifs_avec_progression')body={ok:true,objectifs:[{id:'progress',titre:'Objectif progression',date_debut:'2026-09-01',date_fin:'2026-09-30',progressions:[{champ:'smart',libelle:'SMART',cible:1000,realise:1500,pct:150,mesurable:true},{champ:'future',libelle:'Indicateur futur',cible:10,realise:null,pct:null,mesurable:false}]}]}
@@ -106,10 +107,11 @@ async function main(){
     assert.ok(await opener.evaluate(e=>e===document.activeElement))
     await page.getByText('Page 2 sur 2').waitFor()
 
-    await page.getByRole('button',{name:'Écarts ouverts',exact:true}).click()
-    await page.getByText('Stock des écarts non soldés').waitFor()
-    await page.getByRole('heading',{name:'1 fiche(s)',exact:true}).waitFor()
-    assert.equal(calls.filter(c=>c.name==='ecarts_ouverts').at(-1).args.p_date_debut,null)
+    await page.getByRole('button',{name:'Manquants',exact:true}).click()
+    await page.getByRole('heading',{name:'Gestion des manquants'}).waitFor()
+    await page.getByRole('heading',{name:'1 fiche(s) · à régulariser',exact:true}).waitFor()
+    assert.equal(calls.filter(c=>c.name==='ecarts_gestion').at(-1).args.p_date_debut,null)
+    assert.equal(calls.filter(c=>c.name==='ecarts_gestion').at(-1).args.p_type,'manquant')
     await page.getByRole('button',{name:'Objectifs',exact:true}).click()
     await page.getByText('Objectif progression',{exact:true}).click()
     await page.getByRole('img',{name:'SMART : 150 %, cible 100 %'}).waitFor()

@@ -4,6 +4,7 @@ import { useTeamRpc } from '@/lib/use-team-rpc'
 import { formatNumber, todayLome } from '@/lib/agent-reporting'
 import { NetworkState } from './NetworkWorkspace'
 import AgentExportButtons from './AgentExportButtons'
+import { SortTh, trier, useTri, type Tri } from './SortableTh'
 import { networkPanel as panel, networkInput as input, type Directory } from './network-ui'
 
 export const ZONE_INDICATORS = [
@@ -32,6 +33,21 @@ type Ligne = {
 type Vue = 'collaborateur' | 'zone' | 'agence'
 type Etat = 'tous' | 'actifs' | 'inactifs'
 type Total = { objectif: number; realise: number; ecart: number; taux: number | null }
+// Lot R3 : colonnes triables (croissant / décroissant).
+type CleTri = 'zone' | 'agence' | 'etat' | 'personnes' | 'zones' | 'objectif' | 'realise' | 'taux' | 'ecart' | 'autres' | 'regul'
+const NUMERIQUES: [CleTri, string][] = [['objectif', 'Objectif'], ['realise', 'Réalisé'], ['taux', 'Taux'], ['ecart', 'Écart'], ['autres', 'Autres écarts'], ['regul', 'Régul.']]
+const etatTri = (v: boolean | null | undefined) => v === null || v === undefined ? null : v ? 'Actif' : 'Inactif'
+function valeurNumerique(l: { objectif: number; realise: number; taux: number | null; ecart: number; autres_ecarts: number; nb_regularisations: number }, cle: CleTri) {
+  switch (cle) {
+    case 'objectif': return Number(l.objectif)
+    case 'realise': return Number(l.realise)
+    case 'taux': return l.taux === null || l.taux === undefined ? null : Number(l.taux)
+    case 'ecart': return Number(l.ecart)
+    case 'autres': return Number(l.autres_ecarts)
+    case 'regul': return Number(l.nb_regularisations)
+    default: return undefined
+  }
+}
 type Board = { ok: true; champ: string; periodicite: string; groupement?: 'collaborateur' | 'zone'; lignes: Ligne[]; total: { objectif: number; realise: number; ecart: number; taux: number | null } }
 
 const pct = (v: number | null | undefined) => v === null || v === undefined ? '—' : formatNumber(Number(v)) + ' %'
@@ -74,6 +90,7 @@ export default function ZoneDashboard({ directory, vueFixe, titre, description }
   const [vueChoisie, setVue] = useState<Vue>('zone')
   const [ouverts, setOuverts] = useState<Set<string>>(new Set())
   const [etat, setEtat] = useState<Etat>('tous')
+  const { tri, basculer: trierPar, setTri } = useTri<CleTri>()
   const vue = vueFixe ?? vueChoisie
 
   const dateReference = periodicite === 'journalier' ? jour : periodicite === 'annuel' ? `${year}-01-01` : `${month}-01`
@@ -97,6 +114,22 @@ export default function ZoneDashboard({ directory, vueFixe, titre, description }
   // Avant la migration O1, la RPC ne renvoie ni intervenants ni contributions : on garde l'ancien affichage.
   const avecIntervenants = parZone && lignes.some(l => Array.isArray(l.intervenants))
   const vueContributions = !parZone && lignes.some(l => Array.isArray(l.contributions))
+  // Retours RI : pas de colonne « État » pour les zones (une zone inactive est signalée à côté de son nom).
+  const avecEtatColonne = avecEtat && !parZone
+  const valeurLigne = (l: Ligne, cle: CleTri): string | number | null | undefined => {
+    switch (cle) {
+      case 'zone': return parZone ? (l.zone_id ? `${String(l.zone_numero ?? 0).padStart(4, '0')} ${l.zone_nom ?? ''} ${l.agence_nom ?? ''}` : null) : (l.zones || []).join(', ')
+      case 'agence': return l.agence_nom
+      case 'etat': return etatTri(l.actif)
+      case 'personnes': return parZone ? (avecIntervenants ? (l.intervenants || []).length : (l.collaborateurs || []).length) : `${l.nom ?? ''} ${l.prenom ?? ''}`
+      case 'zones': return (l.contributions || []).length
+      default: return valeurNumerique(l, cle)
+    }
+  }
+  const lignesTriees = (() => {
+    const triees = trier(lignes, tri, valeurLigne)
+    return parZone ? [...triees.filter(l => l.zone_id), ...triees.filter(l => !l.zone_id)] : triees
+  })()
 
   const fmt = (v: number | null | undefined) => v === null || v === undefined ? '—' : formatNumber(Number(v)) + (money ? ' F' : '')
   const teams = directory.teams.filter(t => !agence || t.agence_id === agence)
@@ -117,7 +150,7 @@ export default function ZoneDashboard({ directory, vueFixe, titre, description }
         <div className="flex flex-wrap items-center gap-3">
           {!vueFixe && <div role="group" aria-label="Vue du tableau" className="flex rounded-xl border border-slate-200 p-1">
             {([['zone', 'Par zone'], ['agence', 'Par agence'], ['collaborateur', 'Par collaborateur']] as const).map(([id, label]) =>
-              <button key={id} type="button" aria-pressed={vue === id} onClick={() => { setVue(id); setOuverts(new Set()) }}
+              <button key={id} type="button" aria-pressed={vue === id} onClick={() => { setVue(id); setOuverts(new Set()); setTri(null) }}
                 className={'rounded-lg px-3 py-2 text-sm font-semibold ' + (vue === id ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')}>{label}</button>)}
           </div>}
           <AgentExportButtons disabled={!rpc.data || rpc.busy || !valid} target={{ type: 'tableau_bord_zone', champ, periodicite, dateReference, agenceId: agence || null, equipeId: equipe || null, membreId: agent || null, inclureBloques: !excludeBlocked, groupement: vue === 'collaborateur' ? 'collaborateur' : 'zone' }} />
@@ -185,24 +218,27 @@ export default function ZoneDashboard({ directory, vueFixe, titre, description }
 
       <section className={panel + ' min-w-0'}>
         <div className="overflow-x-auto">
-          {vueContributions ? <ContributionsTable lignes={lignes} ouverts={ouverts} basculer={basculer} fmt={fmt} total={total.realise} avecEtat={avecEtat} />
-            : parAgence ? <AgencesTable lignes={lignes} ouverts={ouverts} basculer={basculer} fmt={fmt} total={total} avecEtat={avecEtat} />
+          {vueContributions ? <ContributionsTable lignes={lignesTriees} ouverts={ouverts} basculer={basculer} fmt={fmt} total={total.realise} avecEtat={avecEtat} tri={tri} onTri={trierPar} />
+            : parAgence ? <AgencesTable lignes={lignes} ouverts={ouverts} basculer={basculer} fmt={fmt} total={total} avecEtat={avecEtat} tri={tri} onTri={trierPar} />
             : <table className="w-full text-left text-sm">
               <thead><tr>
-                {['Zone', 'Agence', ...(avecEtat ? ['État'] : []), parZone ? (avecIntervenants ? 'Intervenants (part du réalisé)' : 'Collaborateurs affectés') : 'Collaborateur'].map(h => <th key={h} className="whitespace-nowrap border-b px-3 py-3 text-xs font-semibold text-slate-500">{h}</th>)}
-                {['Objectif', 'Réalisé', 'Taux', 'Écart', 'Autres écarts', 'Régul.'].map(h => <th key={h} className="whitespace-nowrap border-b px-3 py-3 text-right text-xs font-semibold text-slate-500">{h}</th>)}
+                <SortTh label={parZone ? 'Zone' : 'Zones'} cle="zone" tri={tri} onTri={trierPar} />
+                <SortTh label="Agence" cle="agence" tri={tri} onTri={trierPar} />
+                {avecEtatColonne && <SortTh label="État" cle="etat" tri={tri} onTri={trierPar} />}
+                <SortTh label={parZone ? (avecIntervenants ? 'Intervenants (part du réalisé)' : 'Collaborateurs affectés') : 'Collaborateur'} cle="personnes" tri={tri} onTri={trierPar}
+                  title={parZone ? 'Trier par nombre de collaborateurs' : undefined} />
+                {NUMERIQUES.map(([cle, label]) => <SortTh key={cle} label={label} cle={cle} tri={tri} onTri={trierPar} align="right" />)}
               </tr></thead>
               <tbody>
-                {lignes.map(l => {
+                {lignesTriees.map(l => {
                   const key = parZone ? (l.zone_id ?? 'sans-zone') : (l.agent_id ?? '')
                   const ouvert = ouverts.has(key)
                   const intervenants = l.intervenants || []
                   return <Fragment key={key}>
                     <tr className={'border-b border-slate-100 hover:bg-slate-50' + (parZone && !l.zone_id ? ' bg-slate-50 italic' : '')}>
                       {parZone ? <>
-                        <td className="px-3 py-3"><strong>{l.zone_id ? `${l.zone_nom} #${l.zone_numero}` : 'Sans zone'}</strong>{!!l.nb_fiches && <span className="ml-2 text-xs text-slate-400">{l.nb_fiches} fiche(s)</span>}</td>
+                        <td className="px-3 py-3"><strong>{l.zone_id ? `${l.zone_nom} #${l.zone_numero}` : 'Sans zone'}</strong>{l.zone_actif === false && <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">Inactive</span>}{!!l.nb_fiches && <span className="ml-2 text-xs text-slate-400">{l.nb_fiches} fiche(s)</span>}</td>
                         <td className="px-3 py-3 text-xs">{l.agence_nom || '—'}{l.agence_actif === false && <span className="ml-1 text-slate-400">(inactive)</span>}</td>
-                        {avecEtat && <td className="px-3 py-3"><EtatBadge actif={l.zone_actif} /></td>}
                         <td className="px-3 py-3 text-xs text-slate-600">
                           {avecIntervenants
                             ? intervenants.length
@@ -218,7 +254,7 @@ export default function ZoneDashboard({ directory, vueFixe, titre, description }
                       </> : <>
                         <td className="px-3 py-3 text-xs text-slate-500">{l.zones?.length ? l.zones.join(', ') : <span className="text-amber-700">—</span>}</td>
                         <td className="px-3 py-3 text-xs">{l.agence_nom || '—'}</td>
-                        {avecEtat && <td className="px-3 py-3"><EtatBadge actif={l.actif} /></td>}
+                        {avecEtatColonne && <td className="px-3 py-3"><EtatBadge actif={l.actif} /></td>}
                         <td className="px-3 py-3"><strong>{l.prenom} {l.nom}</strong></td>
                       </>}
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{fmt(l.objectif)}</td>
@@ -229,7 +265,7 @@ export default function ZoneDashboard({ directory, vueFixe, titre, description }
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{l.nb_regularisations}</td>
                     </tr>
                     {ouvert && intervenants.length > 0 && <tr className="border-b border-slate-100 bg-slate-50/70">
-                      <td colSpan={avecEtat ? 10 : 9} className="px-3 py-3">
+                      <td colSpan={avecEtatColonne ? 10 : 9} className="px-3 py-3">
                         <table className="w-full max-w-3xl text-left text-xs">
                           <thead><tr className="text-slate-500">
                             <th className="px-2 py-1.5 font-semibold">Collaborateur</th>
@@ -248,10 +284,10 @@ export default function ZoneDashboard({ directory, vueFixe, titre, description }
                     </tr>}
                   </Fragment>
                 })}
-                {lignes.length === 0 && <tr><td colSpan={avecEtat ? 10 : 9} className="px-3 py-6 text-sm text-slate-500">{parZone ? 'Aucune zone pour cette sélection.' : 'Aucun collaborateur pour cette sélection.'}</td></tr>}
+                {lignes.length === 0 && <tr><td colSpan={avecEtatColonne ? 10 : 9} className="px-3 py-6 text-sm text-slate-500">{parZone ? 'Aucune zone pour cette sélection.' : 'Aucun collaborateur pour cette sélection.'}</td></tr>}
               </tbody>
               {lignes.length > 0 && <tfoot><tr className="border-t-2 border-slate-300 font-semibold">
-                <td className="px-3 py-3">Total</td><td className="px-3 py-3" /><td className="px-3 py-3" />{avecEtat && <td className="px-3 py-3" />}
+                <td className="px-3 py-3">Total</td><td className="px-3 py-3" /><td className="px-3 py-3" />{avecEtatColonne && <td className="px-3 py-3" />}
                 <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{fmt(total.objectif)}</td>
                 <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{fmt(total.realise)}</td>
                 <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{pct(total.taux)}</td>
@@ -272,14 +308,17 @@ export default function ZoneDashboard({ directory, vueFixe, titre, description }
   </div>
 }
 
-function ContributionsTable({ lignes, ouverts, basculer, fmt, total, avecEtat }: { lignes: Ligne[]; ouverts: Set<string>; basculer: (key: string) => void; fmt: (v: number | null | undefined) => string; total: number; avecEtat: boolean }) {
+function ContributionsTable({ lignes, ouverts, basculer, fmt, total, avecEtat, tri, onTri }: { lignes: Ligne[]; ouverts: Set<string>; basculer: (key: string) => void; fmt: (v: number | null | undefined) => string; total: number; avecEtat: boolean; tri: Tri<CleTri>; onTri: (cle: CleTri) => void }) {
   const cols = avecEtat ? 7 : 6
   return <table className="w-full text-left text-sm">
     <thead><tr>
-      {['Collaborateur', 'Agence', ...(avecEtat ? ['État'] : [])].map(h => <th key={h} className="whitespace-nowrap border-b px-3 py-3 text-xs font-semibold text-slate-500">{h}</th>)}
-      <th className="whitespace-nowrap border-b px-3 py-3 text-right text-xs font-semibold text-slate-500">Réalisé</th>
-      <th className="whitespace-nowrap border-b px-3 py-3 text-xs font-semibold text-slate-500">Zones travaillées · part du réalisé de la zone</th>
-      {['Autres écarts', 'Régul.'].map(h => <th key={h} className="whitespace-nowrap border-b px-3 py-3 text-right text-xs font-semibold text-slate-500">{h}</th>)}
+      <SortTh label="Collaborateur" cle="personnes" tri={tri} onTri={onTri} />
+      <SortTh label="Agence" cle="agence" tri={tri} onTri={onTri} />
+      {avecEtat && <SortTh label="État" cle="etat" tri={tri} onTri={onTri} />}
+      <SortTh label="Réalisé" cle="realise" tri={tri} onTri={onTri} align="right" />
+      <SortTh label="Zones travaillées · part du réalisé de la zone" cle="zones" tri={tri} onTri={onTri} title="Trier par nombre de zones travaillées" />
+      <SortTh label="Autres écarts" cle="autres" tri={tri} onTri={onTri} align="right" />
+      <SortTh label="Régul." cle="regul" tri={tri} onTri={onTri} align="right" />
     </tr></thead>
     <tbody>
       {lignes.map(l => {
@@ -344,7 +383,7 @@ export function ContributionsDetail({ contributions, fmt, dark = false }: { cont
 }
 
 // Retours RI : objectifs par zone puis par agence (somme des zones de l'agence).
-function AgencesTable({ lignes, ouverts, basculer, fmt, total, avecEtat }: { lignes: Ligne[]; ouverts: Set<string>; basculer: (key: string) => void; fmt: (v: number | null | undefined) => string; total: Total; avecEtat: boolean }) {
+function AgencesTable({ lignes, ouverts, basculer, fmt, total, avecEtat, tri, onTri }: { lignes: Ligne[]; ouverts: Set<string>; basculer: (key: string) => void; fmt: (v: number | null | undefined) => string; total: Total; avecEtat: boolean; tri: Tri<CleTri>; onTri: (cle: CleTri) => void }) {
   const groupes = new Map<string, { nom: string; actif: boolean | null | undefined; zones: Ligne[] }>()
   for (const l of lignes) {
     const key = l.zone_id ? (l.agence_id ?? 'sans-agence') : 'sans-zone'
@@ -352,14 +391,22 @@ function AgencesTable({ lignes, ouverts, basculer, fmt, total, avecEtat }: { lig
     g.zones.push(l); groupes.set(key, g)
   }
   const cols = avecEtat ? 9 : 8
+  const synthese = [...groupes.entries()].map(([key, g]) => {
+    const t = totaliser(g.zones)
+    return { key, g, t, autres: g.zones.reduce((s, z) => s + Number(z.autres_ecarts || 0), 0), regul: g.zones.reduce((s, z) => s + Number(z.nb_regularisations || 0), 0), nbZones: g.zones.filter(z => z.zone_id).length }
+  })
+  const triees = trier(synthese, tri, (x, cle) => cle === 'agence' ? x.g.nom : cle === 'etat' ? etatTri(x.g.actif) : cle === 'zones' ? x.nbZones
+    : valeurNumerique({ ...x.t, autres_ecarts: x.autres, nb_regularisations: x.regul }, cle))
+  const ordonnees = [...triees.filter(x => x.key !== 'sans-zone'), ...triees.filter(x => x.key === 'sans-zone')]
   return <table className="w-full text-left text-sm">
     <thead><tr>
-      {['Agence', ...(avecEtat ? ['État'] : []), 'Zones'].map(h => <th key={h} className="whitespace-nowrap border-b px-3 py-3 text-xs font-semibold text-slate-500">{h}</th>)}
-      {['Objectif', 'Réalisé', 'Taux', 'Écart', 'Autres écarts', 'Régul.'].map(h => <th key={h} className="whitespace-nowrap border-b px-3 py-3 text-right text-xs font-semibold text-slate-500">{h}</th>)}
+      <SortTh label="Agence" cle="agence" tri={tri} onTri={onTri} />
+      {avecEtat && <SortTh label="État" cle="etat" tri={tri} onTri={onTri} />}
+      <SortTh label="Zones" cle="zones" tri={tri} onTri={onTri} title="Trier par nombre de zones" />
+      {NUMERIQUES.map(([cle, label]) => <SortTh key={cle} label={label} cle={cle} tri={tri} onTri={onTri} align="right" />)}
     </tr></thead>
     <tbody>
-      {[...groupes.entries()].map(([key, g]) => {
-        const t = totaliser(g.zones)
+      {ordonnees.map(({ key, g, t }) => {
         const ouvert = ouverts.has('agence:' + key)
         const reelles = g.zones.filter(z => z.zone_id)
         const actives = reelles.filter(z => z.zone_actif !== false).length
@@ -378,13 +425,12 @@ function AgencesTable({ lignes, ouverts, basculer, fmt, total, avecEtat }: { lig
           {ouvert && <tr className="border-b border-slate-100 bg-slate-50/70"><td colSpan={cols} className="px-3 py-3">
             <table className="w-full text-left text-xs">
               <thead><tr className="text-slate-500">
-                <th className="px-2 py-1.5 font-semibold">Zone</th>{avecEtat && <th className="px-2 py-1.5 font-semibold">État</th>}
+                <th className="px-2 py-1.5 font-semibold">Zone</th>
                 <th className="px-2 py-1.5 font-semibold">Intervenants</th>
                 {['Objectif', 'Réalisé', 'Taux', 'Écart'].map(h => <th key={h} className="px-2 py-1.5 text-right font-semibold">{h}</th>)}
               </tr></thead>
               <tbody>{g.zones.map(z => <tr key={z.zone_id ?? 'sans-zone'} className="border-t border-slate-200">
-                <td className="px-2 py-1.5 font-medium text-slate-800">{z.zone_id ? `${z.zone_nom} #${z.zone_numero}` : 'Sans zone'}</td>
-                {avecEtat && <td className="px-2 py-1.5"><EtatBadge actif={z.zone_actif} /></td>}
+                <td className="px-2 py-1.5 font-medium text-slate-800">{z.zone_id ? `${z.zone_nom} #${z.zone_numero}` : 'Sans zone'}{z.zone_actif === false && <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">Inactive</span>}</td>
                 <td className="px-2 py-1.5 text-slate-600">{(z.intervenants || []).map(i => `${i.prenom} ${i.nom} · ${pct(i.part)}`).join(', ') || (z.collaborateurs || []).join(', ') || '—'}</td>
                 <td className="px-2 py-1.5 text-right tabular-nums">{fmt(z.objectif)}</td>
                 <td className="px-2 py-1.5 text-right tabular-nums">{fmt(z.realise)}</td>

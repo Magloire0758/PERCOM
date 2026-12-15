@@ -66,8 +66,9 @@ async function exportRequest(request: Request) {
       const pct = (v: number | null | undefined) => v === null || v === undefined ? '—' : `${String(v).replace('.', ',')} %`
       // Objectifs O1 : pas d'objectif individuel. Vue collaborateur = contributions aux zones (si la RPC les fournit).
       const contributionsView = !parZone && data.lignes.some(l => Array.isArray(l.contributions))
-      // Retours RI (lot R1) : colonne État si la RPC la fournit.
-      const avecEtat = data.lignes.some(l => typeof (parZone ? l.zone_actif : l.actif) === 'boolean')
+      // Retours RI : colonne État (collaborateurs) si la RPC la fournit ; plus d'État pour les zones (lot R3),
+      // une zone inactive est signalée dans son libellé.
+      const avecEtat = !parZone && data.lignes.some(l => typeof l.actif === 'boolean')
       const etat = (v: boolean | null | undefined) => v === true ? 'Actif' : v === false ? 'Inactif' : ''
       const colEtat = avecEtat ? [{ key: 'etat', label: 'État' }] : []
       let section: Section
@@ -86,9 +87,9 @@ async function exportRequest(request: Request) {
         ], rows }
       } else {
         const rows = data.lignes.map(l => ({
-          zone: parZone ? (l.zone_id ? `${l.zone_nom} #${l.zone_numero}` : 'Sans zone') : (l.zones || []).join(', '),
+          zone: parZone ? (l.zone_id ? `${l.zone_nom} #${l.zone_numero}${l.zone_actif === false ? ' (inactive)' : ''}` : 'Sans zone') : (l.zones || []).join(', '),
           agence: l.agence_nom || '',
-          etat: etat(parZone ? l.zone_actif : l.actif),
+          etat: etat(l.actif),
           collaborateur: parZone
             ? (l.intervenants ? l.intervenants.map(i => `${i.prenom} ${i.nom} (${pct(i.part)})`).join(', ') : (l.collaborateurs || []).join(', '))
             : `${l.prenom} ${l.nom}`.trim(),
