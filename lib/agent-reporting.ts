@@ -16,7 +16,7 @@ export const METRICS = [
   ['total_commission', 'Commissions', true], ['total_manquant', 'Manquant initial', true],
   ['total_surplus', 'Surplus initial', true], ['total_regularise', 'Régularisations', true],
   ['total_restant', 'Manquant restant', true], ['total_surplus_restant', 'Surplus restant', true],
-  ['total_comptes_dat', 'Comptes DAT', false], ['total_comptes_actives', 'Comptes activés', false],
+  ['total_comptes_dat', 'Comptes ouverts', false], ['total_comptes_actives', 'Comptes activés', false],
   ['total_clients_parcourus', 'Clients parcourus', false], ['total_adhesions', 'Adhésions', false],
   ['total_lyde_cash', 'Lydé Cash', false], ['reactivations_dossiers', 'Dossiers de réactivation', false],
   ['reactivations_effectives', 'Réactivations effectives', false], ['reactivations_montant', 'Montant réactivé', true],
@@ -38,11 +38,25 @@ export function sousPretMetrics(totals: object | null | undefined) {
   const t = (totals || {}) as Record<string, unknown>
   return SOUS_PRET_METRICS.filter(([key]) => t[key] != null && Number.isFinite(Number(t[key])))
 }
-/** Taux de couverture des clients sous prêt (parcourus / stock), en %, ou null. */
-export function tauxCouvertureSousPret(totals: object | null | undefined) {
+/**
+ * Taux de couverture des clients sous prêt, en %, ou null.
+ * Lot R2 : calcul en CUMUL — somme des parcourus / somme des clients sous prêt déclarés, sur les fiches
+ * où les deux sont saisis (≤ 100 %, car parcourus ≤ stock sur chaque fiche). Lecture : part moyenne
+ * des clients sous prêt parcourus par fiche. Repli sur l'ancien calcul (parcourus / stock) tant que le
+ * serveur ne fournit pas les cumuls.
+ */
+export function couvertureSousPret(totals: object | null | undefined): { taux: number | null; parcourus: number; base: number; cumul: boolean } {
   const t = (totals || {}) as Record<string, unknown>
-  const stock = Number(t.total_clients_sous_pret), parcourus = Number(t.total_sous_pret_parcourus)
-  return Number.isFinite(stock) && stock > 0 && Number.isFinite(parcourus) ? Math.round(parcourus / stock * 1000) / 10 : null
+  const taux = (n: number, d: number) => Number.isFinite(n) && Number.isFinite(d) && d > 0 ? Math.round(n / d * 1000) / 10 : null
+  if (t.total_clients_sous_pret_cumul != null) {
+    const base = Number(t.total_clients_sous_pret_cumul), parcourus = Number(t.total_sous_pret_parcourus_cumul ?? 0)
+    return { taux: taux(parcourus, base), parcourus, base, cumul: true }
+  }
+  const base = Number(t.total_clients_sous_pret), parcourus = Number(t.total_sous_pret_parcourus)
+  return { taux: taux(parcourus, base), parcourus, base, cumul: false }
+}
+export function tauxCouvertureSousPret(totals: object | null | undefined) {
+  return couvertureSousPret(totals).taux
 }
 export type Aggregates = { ok: true; par_statut: Partial<Record<Statut, number>> } & Record<Metric, number> & Partial<Record<SousPretMetric, number>>
 export type Regularity = { ok: true; jours_ouvres: number; jours_renseignes: number; pct: number | null }

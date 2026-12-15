@@ -560,7 +560,7 @@ export default function DashboardChef() {
                           { label: 'Collecté', value: `${(fiche.montant_smart ?? fiche.montant_mobilise ?? 0).toLocaleString()}F` },
                           { label: 'Caisse', value: `${(fiche.montant_caisse ?? fiche.montant_rapporte ?? 0).toLocaleString()}F` },
                           { label: 'Commission', value: `${(fiche.commission_jour || 0).toLocaleString()}F` },
-                          { label: 'Comptes DAT', value: fiche.comptes_ouverts_dat ?? fiche.comptes_ouverts ?? 0 },
+                          { label: 'Comptes ouverts', value: fiche.comptes_ouverts_dat ?? fiche.comptes_ouverts ?? 0 },
                           { label: 'Adhésions', value: fiche.nb_adhesions || 0 },
                           { label: 'Réactiv.', value: fiche.reactivations?.filter((r: any) => r.reactif === true).length || 0 },
                         ].map(k => (

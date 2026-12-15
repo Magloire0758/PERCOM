@@ -145,7 +145,7 @@ export default function FicheDetailModal({
           <Section titre="📊 ACTIVITÉS TERRAIN">
             <div className="grid grid-cols-4 gap-2">
               {[
-                { label: 'Comptes DAT', value: fiche.comptes_ouverts_dat ?? fiche.comptes_ouverts ?? 0 },
+                { label: 'Comptes ouverts', value: fiche.comptes_ouverts_dat ?? fiche.comptes_ouverts ?? 0 },
                 { label: 'Adhésions', value: fiche.nb_adhesions || 0 },
                 { label: 'Lydé Cash', value: fiche.nb_abonnements_lyde_cash || 0 },
                 { label: 'Clients parcourus', value: fiche.nb_clients_parcourus || 0 },

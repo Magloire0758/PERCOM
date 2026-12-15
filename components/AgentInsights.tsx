@@ -30,13 +30,17 @@ export default function AgentInsights({ agentId, hasAgency, mode, isDark, initia
   const [busy, setBusy] = useState(true)
   const [updated, setUpdated] = useState('')
   const sequence = useRef(0)
+  // Lets a background refresh keep the displayed numbers (no flicker); a changed period/mode clears them explicitly.
+  const shown = useRef<Snapshot | null>(null)
+  useEffect(() => { shown.current = snapshot }, [snapshot])
   const cancelPending = useCallback(() => { sequence.current++ }, [])
   const valid = validPeriod(period) && (Date.parse(period.fin) - Date.parse(period.debut)) / 86400000 < 366
   const statuts: Statut[] = preview ? ['en_attente', 'a_corriger', 'validee'] : ['validee']
   const load = useCallback(async () => {
     const id = ++sequence.current
-    setSnapshot(null); setError(''); setBusy(true)
-    if (!validPeriod(period) || (Date.parse(period.fin) - Date.parse(period.debut)) / 86400000 >= 366) { setError('Choisissez une période valide de 366 jours maximum.'); setBusy(false); return }
+    const background = shown.current !== null
+    if (!background) { setError(''); setBusy(true) }
+    if (!validPeriod(period) || (Date.parse(period.fin) - Date.parse(period.debut)) / 86400000 >= 366) { setSnapshot(null); setError('Choisissez une période valide de 366 jours maximum.'); setBusy(false); return }
     try {
       const args = { p_agent_id: agentId, p_date_debut: period.debut, p_date_fin: period.fin }
       const filtered = { ...args, p_statuts: preview ? ['en_attente', 'a_corriger', 'validee'] : ['validee'] }
@@ -58,8 +62,8 @@ export default function AgentInsights({ agentId, hasAgency, mode, isDark, initia
         if ((report && Math.abs(Number(report.totaux[key]) - Number(totals[key])) > 0.01) || (comparison && Math.abs(Number(comparison.actuel[key]) - Number(totals[key])) > 0.01)) throw new Error('Les données ont changé pendant la lecture. Actualisez pour obtenir des totaux cohérents.')
       }
       const next = { totals, report, comparison, regularity: assertRpc<Regularity>(regularityResult.data, regularityResult.error), objectives: assertRpc<Objectives>(objectivesResult.data, objectivesResult.error), ranking: rankingResult ? assertRpc<Ranking>(rankingResult.data, rankingResult.error) : null }
-      if (id === sequence.current) { setSnapshot(next); setUpdated(new Date().toLocaleTimeString('fr-FR', { timeZone: 'Africa/Lome' })) }
-    } catch (e) { if (id === sequence.current) setError(e instanceof Error ? e.message : 'Lecture impossible.') }
+      if (id === sequence.current) { setSnapshot(next); setError(''); setUpdated(new Date().toLocaleTimeString('fr-FR', { timeZone: 'Africa/Lome' })) }
+    } catch (e) { if (id === sequence.current && !background) setError(e instanceof Error ? e.message : 'Lecture impossible.') }
     finally { if (id === sequence.current) setBusy(false) }
   }, [agentId, hasAgency, mode, period, preview])
 

@@ -21,7 +21,7 @@ export type AgencyPerson = MemberOption & { role: string; actif: boolean; statut
 export type AgencySelf = AgencyPerson & { agence_id: string; agences: { nom: string } | null }
 type Goal = { id: string; titre: string; type_cible: string; agent_id: string | null; equipe_id: string | null; agence_id: string | null; date_debut: string | null; date_fin: string | null; mois: number | null; annee: number | null; statut_objectif: string; type_periodicite: string; description: string | null; [key: string]: unknown }
 const targets = [
-  ['cible_montant_smart','Montant collecté'], ['cible_montant_caisse','Montant caisse'], ['cible_commissions','Commissions'], ['cible_comptes_dat','Comptes DAT'], ['cible_adhesions','Adhésions'], ['cible_lyde_cash','Lydé Cash'],
+  ['cible_montant_smart','Montant collecté'], ['cible_montant_caisse','Montant caisse'], ['cible_commissions','Commissions'], ['cible_comptes_dat','Comptes ouverts'], ['cible_adhesions','Adhésions'], ['cible_lyde_cash','Lydé Cash'],
   ['cible_reactivations_nb','Réactivations effectives · nombre'], ['cible_reactivations_montant','Réactivations · montant'], ['cible_augmentations_nb','Augmentations · nombre'], ['cible_augmentations_montant','Augmentations · hausse'],
   ['cible_assurances_nb','Assurances · nombre'], ['cible_assurances_montant','Assurances · montant'], ['cible_depot_dat','Dépôts DAT'], ['cible_depot_dav','Dépôts DAV'], ['cible_depot_pe','Dépôts PE'],
 ] as const
@@ -94,13 +94,16 @@ export function AgencyGaps({ agencyId, members, onChange }: { agencyId: string; 
   const [rows,setRows] = useState<Gap[]>([]), [busy,setBusy] = useState(true), [error,setError] = useState('')
   const [kind,setKind] = useState('restants'), [member,setMember] = useState(''), [page,setPage] = useState(1)
   const [selected,setSelected] = useState<Gap | null>(null), [selType,setSelType] = useState<TypeEcart>('manquant'), [regul,setRegul] = useState(false), [detail,setDetail] = useState<QueueRow | null>(null)
+  // Background refreshes of the same agency keep the list on screen (no flicker).
+  const loadedFor = useRef('')
   const load = useCallback(async () => {
-    setBusy(true); setError('')
+    const background = loadedFor.current === agencyId
+    if (!background) { setBusy(true); setError('') }
     try {
       const r = await fetchAllRows<Gap>((from,to) => supabase.from('fiches_journalieres').select(`id,agent_id,date,statut_validation,${COLONNES_ECART},agents!fiches_journalieres_agent_id_fkey!inner(nom,prenom,agence_id,role,agences(nom))`).eq('agents.agence_id',agencyId).in('agents.role',['agent','chef']).order('date',{ ascending:false }).order('id').range(from,to).returns<Gap[]>())
       if (r.error) throw r.error
-      setRows((r.data || []).filter(r => lignesEcart(r).length > 0))
-    } catch { setRows([]); setError('Impossible de charger les écarts. Aucun total partiel n’est affiché.') } finally { setBusy(false) }
+      setRows((r.data || []).filter(r => lignesEcart(r).length > 0)); setError(''); loadedFor.current = agencyId
+    } catch { if (!background) { setRows([]); setError('Impossible de charger les écarts. Aucun total partiel n’est affiché.') } } finally { setBusy(false) }
   },[agencyId])
   useEffect(() => { const initial=setTimeout(()=>void load(),0); const timer=setInterval(() => { if (document.visibilityState === 'visible') void load() },60000); window.addEventListener('focus',load); return () => { clearTimeout(initial); clearInterval(timer); window.removeEventListener('focus',load) } },[load])
   // Fiche v2 : une ligne par type d'écart (une fiche mixte apparaît en manquant ET en surplus).

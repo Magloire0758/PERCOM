@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { CalendarDays, Coins, Target, TrendingUp, Users, Wallet, HandCoins } from 'lucide-react'
 import { useTeamRpc } from '@/lib/use-team-rpc'
-import { formatNumber, monthPeriod, tauxCouvertureSousPret, todayLome, type Aggregates, type IntervalReport, type ReportRow } from '@/lib/agent-reporting'
+import { formatNumber, monthPeriod, couvertureSousPret, todayLome, type Aggregates, type IntervalReport, type ReportRow } from '@/lib/agent-reporting'
 import type { TeamAggregates, TeamReport } from '@/lib/team-reporting'
 import { DailyBars, EvolutionChart, Gauge, TONS, Variation, ton } from './DirectionOverview'
 import type { Contribution } from './ZoneDashboard'
@@ -57,9 +57,9 @@ export default function CommercialOverview({ agentId, equipeId, chef = false, is
   const collectePrec = somme(lignes, 'smart', prec.debut, prec.fin)
   const commissionPrec = somme(lignes, 'commission', prec.debut, prec.fin)
   const totaux = equipe ? agregatsEquipe.data?.totaux : agregats.data
-  const couverture = tauxCouvertureSousPret(totaux)
+  const sousPret = couvertureSousPret(totaux)
+  const couverture = sousPret.taux
   const stockSousPret = totaux ? Number((totaux as Record<string, unknown>).total_clients_sous_pret ?? NaN) : NaN
-  const parcourusSousPret = totaux ? Number((totaux as Record<string, unknown>).total_sous_pret_parcourus ?? NaN) : NaN
 
   // Rythme attendu = part des jours ouvrés du mois écoulée.
   const rythme = Math.round(joursOuvres(mois.debut, todayLome()) / Math.max(1, joursOuvres(mois.debut, finMois(mois.debut))) * 100)
@@ -117,9 +117,10 @@ export default function CommercialOverview({ agentId, equipeId, chef = false, is
         <article className={card}>
           <div className="flex items-center justify-between"><p className={'text-xs font-semibold uppercase tracking-wider ' + sub}>Clients sous prêt</p><HandCoins size={18} className={sub} /></div>
           <p className="mt-3 text-3xl font-bold tabular-nums">{couverture === null ? '—' : `${formatNumber(couverture)} %`}</p>
-          <p className={'mt-1 text-xs ' + sub}>Couverture : clients parcourus ÷ clients sous prêt</p>
-          {couverture !== null && <div className={'mt-2 h-2 overflow-hidden rounded-full ' + (isDark ? 'bg-slate-700' : 'bg-slate-100')}><div className={'h-full rounded-full ' + TONS[ton(couverture, rythme)].bar} style={{ width: `${Math.min(100, couverture)}%` }} /></div>}
-          <p className="mt-2 text-xs">{Number.isFinite(parcourusSousPret) ? <><strong className="tabular-nums">{formatNumber(parcourusSousPret)}</strong> parcourus</> : '—'}{Number.isFinite(stockSousPret) && <> sur <strong className="tabular-nums">{formatNumber(stockSousPret)}</strong> sous prêt</>}</p>
+          <p className={'mt-1 text-xs ' + sub}>{sousPret.cumul ? 'Couverture : parcourus ÷ clients sous prêt, cumulés sur les fiches' : 'Couverture : clients parcourus ÷ clients sous prêt'}</p>
+          {couverture !== null && <div className={'mt-2 h-2 overflow-hidden rounded-full ' + (isDark ? 'bg-slate-700' : 'bg-slate-100')}><div className="h-full rounded-full bg-sky-500" style={{ width: `${Math.min(100, couverture)}%` }} /></div>}
+          <p className="mt-2 text-xs">{Number.isFinite(sousPret.parcourus) ? <><strong className="tabular-nums">{formatNumber(sousPret.parcourus)}</strong> parcourus</> : '—'}{Number.isFinite(sousPret.base) && <> sur <strong className="tabular-nums">{formatNumber(sousPret.base)}</strong>{sousPret.cumul ? ' (cumul)' : ' sous prêt'}</>}</p>
+          {sousPret.cumul && Number.isFinite(stockSousPret) && <p className={'mt-0.5 text-[11px] ' + sub}>Stock actuel : {formatNumber(stockSousPret)} clients sous prêt</p>}
         </article>
       </div>
 

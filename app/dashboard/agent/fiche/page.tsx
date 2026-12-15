@@ -498,7 +498,7 @@ export default function FicheJournaliere() {
 
           {/* Comptes */}
           <SectionCard titre="🏦 Comptes" ouverte={sectionsOuvertes.comptes} onToggle={() => toggleSection('comptes')}>
-            <Field label="Comptes ouverts (DAT)" objectif="≥ 6"
+            <Field label="Nb comptes ouverts" objectif="≥ 6"
               value={form.comptes_ouverts_dat}
               onChange={v => setForm(p => ({ ...p, comptes_ouverts_dat: v }))}
               type="number" placeholder="0" />
@@ -764,7 +764,7 @@ export default function FicheJournaliere() {
                 { label: 'Zone', value: libelleZone(zoneId || null), color: '#1a1a2e' },
                 { label: 'Clients sous prêt', value: `${form.nb_clients_sous_pret_parcourus || '0'} / ${form.nb_clients_sous_pret || '0'}`, color: sousPretTotal !== null && sousPretParcourus !== null && sousPretParcourus > sousPretTotal ? '#991B1B' : '#2A4E94' },
                 { label: 'Commission', value: (parseFloat(form.commission_jour) || 0).toLocaleString() + ' F', color: '#854D0E' },
-                { label: 'Comptes DAT', value: form.comptes_ouverts_dat || '0', color: '#2A4E94' },
+                { label: 'Comptes ouverts', value: form.comptes_ouverts_dat || '0', color: '#2A4E94' },
                 { label: 'Adhésions', value: form.nb_adhesions || '0', color: '#2A4E94' },
                 { label: 'Réactivations', value: reactivations.filter(r => r.nom_prenom).length, color: '#854D0E' },
                 { label: 'Augm. mise', value: augmentations.filter(a => a.nom_client).length, color: '#854D0E' },
