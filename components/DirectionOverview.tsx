@@ -19,7 +19,7 @@ export const INDICS: Record<Indic, { label: string; unite: string; jour: 'smart'
   commission: { label: 'Commissions', unite: 'F', jour: 'commission', synthese: 'total_commission' },
   comptes: { label: 'Nb comptes ouverts', unite: '', jour: 'comptes_dat', synthese: 'total_comptes_dat' },
 }
-type IndicObjectif = { objectif: number; realise: number; realise_sans_zone: number; nb_zones_avec_objectif: number; taux: number | null }
+export type IndicObjectif = { objectif: number; realise: number; realise_sans_zone: number; nb_zones_avec_objectif: number; taux: number | null }
 type EvolutionAnnee = { mois: string; futur: boolean; smart: number; commission: number; comptes: number; objectif_smart: number; objectif_commission: number; objectif_comptes: number }
 type Classe = { agent_id: string; nom: string; prenom: string; role: string; agence_id: string | null; agence_nom: string | null; equipe_id: string | null; equipe_nom: string | null; nb_fiches: number | null; smart: number; commission: number; comptes: number }
 type Board = {
@@ -264,14 +264,14 @@ export default function DirectionOverview({ mode, agenceId, period, preview, pre
   </section>
 }
 
-function IndicToggle({ value, onChange, label, disabled = [] }: { value: Indic; onChange: (v: Indic) => void; label: string; disabled?: Indic[] }) {
-  return <div role="group" aria-label={label} className="flex rounded-lg border border-slate-200 p-0.5 text-xs">{(Object.keys(INDICS) as Indic[]).filter(k => !disabled.includes(k)).map(k =>
-    <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)} className={'rounded-md px-2.5 py-1 font-semibold ' + (value === k ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')}>{INDICS[k].label}</button>)}</div>
+export function IndicToggle({ value, onChange, label, disabled = [], dark = false }: { value: Indic; onChange: (v: Indic) => void; label: string; disabled?: Indic[]; dark?: boolean }) {
+  return <div role="group" aria-label={label} className={'flex rounded-lg border p-0.5 text-xs ' + (dark ? 'border-slate-700' : 'border-slate-200')}>{(Object.keys(INDICS) as Indic[]).filter(k => !disabled.includes(k)).map(k =>
+    <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)} className={'rounded-md px-2.5 py-1 font-semibold ' + (value === k ? 'bg-blue-700 text-white' : dark ? 'text-slate-300 hover:bg-slate-700' : 'text-slate-600 hover:bg-slate-100')}>{INDICS[k].label}</button>)}</div>
 }
 
-function KpiCard({ titre, icon: Icon, fond, valeur, unite, variation, objectif, mois, rythme, onGoals }: {
+export function KpiCard({ titre, icon: Icon, fond, valeur, unite, variation, objectif, mois, rythme, onGoals, libelleObjectif }: {
   titre: string; icon: typeof Wallet; fond: string; valeur: string; unite: string; variation: ReactNode
-  objectif: IndicObjectif | null; mois: string; rythme: number; onGoals?: () => void
+  objectif: IndicObjectif | null; mois: string; rythme: number; onGoals?: () => void; libelleObjectif?: string
 }) {
   const t = objectif ? ton(objectif.taux, rythme) : 'gris'
   const unit = unite ? ' ' + unite : ''
@@ -282,7 +282,7 @@ function KpiCard({ titre, icon: Icon, fond, valeur, unite, variation, objectif, 
     <div className="mt-auto pt-4">
       {objectif && objectif.objectif > 0 ? <>
         <div className="flex items-baseline justify-between gap-2 text-xs">
-          <span className="text-white/80">Objectif {mois}</span>
+          <span className="text-white/80">{libelleObjectif ?? 'Objectif'} {mois}</span>
           <strong className="text-base tabular-nums">{objectif.taux === null ? '—' : formatNumber(objectif.taux) + ' %'}</strong>
         </div>
         <div className="relative mt-1.5 h-2 rounded-full bg-white/20" role="img" aria-label={`${titre} : ${objectif.taux ?? 0} % de l’objectif de ${mois}, rythme attendu ${rythme} %`}>
@@ -291,7 +291,8 @@ function KpiCard({ titre, icon: Icon, fond, valeur, unite, variation, objectif, 
         </div>
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-white/80">
           <span className="tabular-nums">{compact(Number(objectif.realise))} / {compact(Number(objectif.objectif))}{unit}</span>
-          <button type="button" onClick={onGoals} disabled={!onGoals} className={'rounded-full bg-white px-2 py-0.5 font-semibold ' + TONS[t].text}>{TONS[t].label}</button>
+          {onGoals ? <button type="button" onClick={onGoals} className={'rounded-full bg-white px-2 py-0.5 font-semibold ' + TONS[t].text}>{TONS[t].label}</button>
+            : <span className={'rounded-full bg-white px-2 py-0.5 font-semibold ' + TONS[t].text}>{TONS[t].label}</span>}
         </div>
       </> : <p className="text-[11px] text-white/70">{objectif ? `Aucun objectif de zone pour ${mois}.` : 'Objectif non disponible.'}</p>}
     </div>

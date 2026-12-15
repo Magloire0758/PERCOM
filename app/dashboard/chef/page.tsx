@@ -8,6 +8,7 @@ import CommercialOverview from '@/components/CommercialOverview'
 import AgentExportButtons from '@/components/AgentExportButtons'
 import TeamWorkspace from '@/components/TeamWorkspace'
 import ZoneDashboard from '@/components/ZoneDashboard'
+import RecapReport from '@/components/RecapReport'
 import { useTeamRpc } from '@/lib/use-team-rpc'
 import type { TeamQueue } from '@/lib/team-reporting'
 import { Home, Files, Users, ChartNoAxesCombined, Menu, Bell, Plus, ArrowRight } from 'lucide-react'
@@ -18,7 +19,7 @@ import { getManquant, getRestant, getRestantManquant, getRestantSurplus, getSurp
 import { fetchAllRows } from '@/lib/supabase-pagination'
 import { chargerZonesAgent } from '@/lib/zones-agent'
 
-type ActiveTab = 'accueil' | 'fiches' | 'equipe' | 'manquants' | 'performance' | 'messages' | 'profil' | 'objectifs'
+type ActiveTab = 'accueil' | 'fiches' | 'equipe' | 'manquants' | 'performance' | 'recap' | 'messages' | 'profil' | 'objectifs'
 
 export default function DashboardChef() {
   const router = useRouter()
@@ -820,6 +821,11 @@ export default function DashboardChef() {
           {statsScope === 'self' ? <AgentInsights agentId={agent.id} hasAgency={!!agent.agence_id} mode="stats" isDark={isDark} sansObjectifs /> : <TeamWorkspace teamId={agent.equipe_id} mode="stats" isDark={isDark} onDecision={() => void pending.refresh()} />}
         </div>}
 
+        {activeTab === 'recap' && <div className="space-y-5" style={{ color: text }}>
+          {!agent.equipe_id ? <><h1 className="text-2xl font-bold tracking-tight">Rapport récapitulatif</h1><p className="text-sm" style={{ color: sub }}>Aucune équipe rattachée.</p></>
+            : <div className="text-slate-900"><RecapReport equipeFixe={agent.equipe_id} agenceFixe={agent.agence_id || undefined} /></div>}
+        </div>}
+
         {activeTab === 'objectifs' && <div className="space-y-5" style={{ color: text }}>
           <h1 className="text-2xl font-bold tracking-tight">Objectifs des zones de l’agence</h1>
           {!agent.agence_id ? <p className="text-sm" style={{ color: sub }}>Aucune agence rattachée.</p>
@@ -1043,7 +1049,7 @@ export default function DashboardChef() {
 
       </div>
 
-      {showMore && <div className="fixed inset-0 z-40 bg-slate-950/30" onClick={() => setShowMore(false)}><div className="absolute bottom-24 right-4 left-4 sm:left-auto sm:w-80 rounded-2xl border p-3 shadow-xl" style={{ backgroundColor: card, borderColor: border }} onClick={e => e.stopPropagation()}>{([{ key: 'objectifs', label: 'Objectifs équipe' }, { key: 'manquants', label: 'Écarts et régularisations' }, { key: 'messages', label: `Messages${messagesNonLus ? ` (${messagesNonLus})` : ''}` }, { key: 'profil', label: 'Mon profil' }] as const).map(t => <button type="button" key={t.key} onClick={() => { setActiveTab(t.key); setShowMore(false) }} className="block w-full rounded-xl px-4 py-3 text-left text-sm font-semibold hover:bg-blue-50 hover:text-blue-900" style={{ color: text }}>{t.label}</button>)}</div></div>}
+      {showMore && <div className="fixed inset-0 z-40 bg-slate-950/30" onClick={() => setShowMore(false)}><div className="absolute bottom-24 right-4 left-4 sm:left-auto sm:w-80 rounded-2xl border p-3 shadow-xl" style={{ backgroundColor: card, borderColor: border }} onClick={e => e.stopPropagation()}>{([{ key: 'recap', label: 'Rapport récapitulatif' }, { key: 'objectifs', label: 'Objectifs équipe' }, { key: 'manquants', label: 'Écarts et régularisations' }, { key: 'messages', label: `Messages${messagesNonLus ? ` (${messagesNonLus})` : ''}` }, { key: 'profil', label: 'Mon profil' }] as const).map(t => <button type="button" key={t.key} onClick={() => { setActiveTab(t.key); setShowMore(false) }} className="block w-full rounded-xl px-4 py-3 text-left text-sm font-semibold hover:bg-blue-50 hover:text-blue-900" style={{ color: text }}>{t.label}</button>)}</div></div>}
       <nav aria-label="Navigation chef" className="fixed bottom-0 left-0 right-0 z-40 border-t shadow-lg" style={{ backgroundColor: card, borderColor: border, paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <div className="max-w-6xl mx-auto flex">
           {[{ key: 'accueil', label: 'Accueil', Icon: Home }, { key: 'fiches', label: 'Mes fiches', Icon: Files }, { key: 'equipe', label: 'Équipe', Icon: Users }, { key: 'performance', label: 'Statistiques', Icon: ChartNoAxesCombined }, { key: 'plus', label: 'Plus', Icon: Menu }].map(t => <button key={t.key} type="button" aria-current={activeTab === t.key ? 'page' : undefined} onClick={() => t.key === 'plus' ? setShowMore(v => !v) : setActiveTab(t.key as ActiveTab)} className="relative flex-1 flex flex-col items-center gap-1.5 py-3 text-[13px] font-semibold" style={{ color: activeTab === t.key ? '#2563eb' : sub }}><t.Icon size={21} /><span>{t.label}</span>{t.key === 'equipe' && pending.data && pending.data.compteurs.en_attente > 0 && <span className="absolute top-1 right-1/4 rounded-full bg-blue-900 px-1.5 text-xs text-white">{pending.data.compteurs.en_attente}</span>}</button>)}

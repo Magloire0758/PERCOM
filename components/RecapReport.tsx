@@ -51,7 +51,9 @@ const valeur = (l: Ligne, key: string) => key === 'couverture' ? couverture(l) :
 const decaler = (iso: string, jours: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + jours); return d.toISOString().slice(0, 10) }
 const STATUTS = { validees: ['validee'], toutes: ['validee', 'en_attente', 'a_corriger'] } as const
 
-export default function RecapReport({ directory, agenceFixe, admin = false }: { directory: Directory; agenceFixe?: string; admin?: boolean }) {
+// equipeFixe (espace chef) : périmètre limité à l'équipe ; la liste des collaborateurs vient des lignes reçues
+// (le serveur force de toute façon l'équipe du chef) et le filtre collaborateur s'applique localement.
+export default function RecapReport({ directory = { agencies: [], teams: [], members: [] }, agenceFixe, equipeFixe, admin = false }: { directory?: Directory; agenceFixe?: string; equipeFixe?: string; admin?: boolean }) {
   const aujourdhui = todayLome()
   const [periode, setPeriode] = useState<Period>({ debut: aujourdhui, fin: aujourdhui })
   const [groupement, setGroupement] = useState<Groupement>('collaborateur')
@@ -66,15 +68,18 @@ export default function RecapReport({ directory, agenceFixe, admin = false }: { 
   const agenceEffective = agenceFixe ?? (agence || null)
   const rpc = useTeamRpc<Recap>('rapport_recapitulatif', {
     p_date_debut: periode.debut, p_date_fin: periode.fin, p_groupement: groupement,
-    p_agence_id: agenceEffective, p_equipe_id: equipe || null, p_membre_id: membre || null, p_statuts: [...STATUTS[statuts]],
+    p_agence_id: agenceEffective, p_equipe_id: equipeFixe ?? (equipe || null), p_membre_id: equipeFixe ? null : membre || null, p_statuts: [...STATUTS[statuts]],
   }, valide)
 
   const parCollab = groupement === 'collaborateur'
   const colonnes = COLONNES.filter(c => groupes.has(c.groupe))
   const teams = directory.teams.filter(t => !agenceEffective || t.agence_id === agenceEffective)
-  const members = directory.members.filter(m => (!agenceEffective || m.agence_id === agenceEffective) && (!equipe || m.equipe_id === equipe) && ['agent', 'chef'].includes(m.role))
+  const members = equipeFixe
+    ? (rpc.data?.lignes ?? []).map(l => ({ id: String(l.agent_id), prenom: String(l.prenom), nom: String(l.nom), role: String(l.role) })).sort((a, b) => `${a.nom} ${a.prenom}`.localeCompare(`${b.nom} ${b.prenom}`, 'fr'))
+    : directory.members.filter(m => (!agenceEffective || m.agence_id === agenceEffective) && (!equipe || m.equipe_id === equipe) && ['agent', 'chef'].includes(m.role))
   const q = recherche.trim().toLocaleLowerCase('fr')
   const lignes = (rpc.data?.lignes ?? [])
+    .filter(l => !equipeFixe || !membre || l.agent_id === membre)
     .filter(l => sansFiche || Number(l.nb_fiches) > 0)
     .filter(l => !q || (parCollab ? `${l.prenom} ${l.nom} ${l.agence_nom ?? ''} ${l.equipe_nom ?? ''}` : String(l.agence_nom ?? '')).toLocaleLowerCase('fr').includes(q))
   const triees = trier(lignes, tri, (l, cle) => cle === 'nom' ? `${l.nom} ${l.prenom}` : cle === 'agence_nom' || cle === 'equipe_nom' ? String(l[cle] ?? '') : cle === 'etat' ? (parCollab ? (l.actif ? 'Actif' : 'Inactif') : (l.agence_actif ? 'Actif' : 'Inactif')) : cle === 'derniere_fiche' ? String(l.derniere_fiche ?? '') : valeur(l, cle))
@@ -110,7 +115,7 @@ export default function RecapReport({ directory, agenceFixe, admin = false }: { 
           <p className="mt-1 text-sm text-slate-500">Toutes les données des fiches, {parCollab ? 'par collaborateur' : 'par agence'}, sans comparaison aux objectifs. Par défaut : la journée en cours.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!agenceFixe && <div role="group" aria-label="Regroupement" className="flex rounded-xl border border-slate-200 p-1">
+          {!agenceFixe && !equipeFixe && <div role="group" aria-label="Regroupement" className="flex rounded-xl border border-slate-200 p-1">
             {([['collaborateur', 'Par collaborateur'], ['agence', 'Par agence']] as const).map(([id, label]) =>
               <button key={id} type="button" aria-pressed={groupement === id} onClick={() => { setGroupement(id); setTri({ cle: 'smart', ordre: 'desc' }) }}
                 className={'rounded-lg px-3 py-2 text-sm font-semibold ' + (groupement === id ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')}>{label}</button>)}
@@ -128,16 +133,16 @@ export default function RecapReport({ directory, agenceFixe, admin = false }: { 
             <option value="toutes">Toutes les fiches saisies</option><option value="validees">Fiches validées uniquement</option>
           </select>
         </label>
-        {!agenceFixe && <label className="text-sm font-medium text-slate-600">Agence
+        {!agenceFixe && !equipeFixe && <label className="text-sm font-medium text-slate-600">Agence
           <select aria-label="Agence" className={input + ' mt-1'} value={agence} onChange={e => { setAgence(e.target.value); setEquipe(''); setMembre('') }}>
             <option value="">Toutes</option>{directory.agencies.map(a => <option key={a.id} value={a.id}>{a.nom}</option>)}
           </select>
         </label>}
-        <label className="text-sm font-medium text-slate-600">Équipe
+        {!equipeFixe && <label className="text-sm font-medium text-slate-600">Équipe
           <select aria-label="Équipe" className={input + ' mt-1'} value={equipe} onChange={e => { setEquipe(e.target.value); setMembre('') }}>
             <option value="">Toutes</option>{teams.map(t => <option key={t.id} value={t.id}>{t.nom}</option>)}
           </select>
-        </label>
+        </label>}
         <label className="text-sm font-medium text-slate-600">Collaborateur
           <select aria-label="Collaborateur" className={input + ' mt-1'} value={membre} onChange={e => setMembre(e.target.value)}>
             <option value="">Tous</option>{members.map(m => <option key={m.id} value={m.id}>{m.prenom} {m.nom}{m.role === 'chef' ? ' · Chef' : ''}</option>)}
