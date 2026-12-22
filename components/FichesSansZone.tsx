@@ -157,3 +157,35 @@ function RattachementDialog({ collab, directory, onClose, onDone }: { collab: Co
     </div>
   </div>
 }
+
+// Contrôle de cohérence fiche ↔ zone ↔ agence (LOT R4 étape 1) : controle_coherence_fiches (admin/DG).
+type Coherence = {
+  ok: true; fiches_sans_agence: number; fiches_agence_incoherente: number; fiches_sans_equipe: number
+  zones_hors_agence: { agent_id: string; prenom: string; nom: string; actif: boolean; agence_id: string | null; agence_nom: string | null; zone: string; zone_agence_nom: string | null }[]
+}
+export function CoherenceFiches({ revision, onAgence }: { revision: number; onAgence: (agenceId: string) => void }) {
+  const rpc = useTeamRpc<Coherence>('controle_coherence_fiches', {})
+  const { refresh } = rpc
+  useEffect(() => { if (revision > 0) void refresh() }, [revision, refresh])
+  const d = rpc.data
+  if (rpc.error) return <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">Contrôle de cohérence indisponible ({rpc.error}).</p>
+  if (!d) return null
+  const anomalies = d.fiches_sans_agence + d.fiches_agence_incoherente + d.zones_hors_agence.length
+  return <section className={panel} aria-labelledby="coherence-fiches">
+    <h2 id="coherence-fiches" className="text-lg font-bold">Contrôle de cohérence fiche · zone · agence</h2>
+    <p className="mt-1 text-sm text-slate-500">L’agence d’une fiche est celle de sa zone. Une fiche est refusée si sa zone n’appartient pas à l’agence du collaborateur.</p>
+    <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+      <li className={'rounded-xl p-3 ' + (d.fiches_sans_agence ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800')}><strong className="tabular-nums">{formatNumber(d.fiches_sans_agence)}</strong> fiche(s) sans agence</li>
+      <li className={'rounded-xl p-3 ' + (d.fiches_agence_incoherente ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800')}><strong className="tabular-nums">{formatNumber(d.fiches_agence_incoherente)}</strong> fiche(s) dont l’agence diffère de celle de la zone</li>
+      <li className="rounded-xl bg-slate-50 p-3 text-slate-700"><strong className="tabular-nums">{formatNumber(d.fiches_sans_equipe)}</strong> fiche(s) sans équipe (anciennes fiches, laissées en l’état)</li>
+    </ul>
+    {d.zones_hors_agence.length > 0 ? <div className="mt-4">
+      <h3 className="font-semibold text-red-800">Collaborateurs affectés à une zone d’une autre agence ({d.zones_hors_agence.length})</h3>
+      <p className="text-xs text-slate-500">Souvent un collaborateur muté qui a gardé une zone de son ancienne agence. Il ne peut pas saisir de fiche sur cette zone : retirez-la ou corrigez son agence.</p>
+      <ul className="mt-2 divide-y divide-slate-100 text-sm">{d.zones_hors_agence.map(z => <li key={z.agent_id + z.zone} className="flex flex-wrap items-center justify-between gap-2 py-2">
+        <span><strong>{z.prenom} {z.nom}</strong> · agence {z.agence_nom || 'aucune'} · zone <strong>{z.zone}</strong> de l’agence {z.zone_agence_nom || '?'}{!z.actif && <span className="ml-2 text-xs text-slate-400">inactif</span>}</span>
+        {z.agence_id && <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => onAgence(z.agence_id!)}>Corriger ses zones →</button>}
+      </li>)}</ul>
+    </div> : anomalies === 0 && <p className="mt-3 text-sm text-emerald-700">Aucune anomalie : chaque fiche avec zone porte l’agence de sa zone, et chaque collaborateur n’a que des zones de son agence.</p>}
+  </section>
+}
