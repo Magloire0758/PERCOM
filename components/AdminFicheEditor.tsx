@@ -83,6 +83,9 @@ export default function AdminFicheEditor({ ficheId = null, onCancel, onSuccess }
                 && number(form.nb_clients_sous_pret_parcourus) > number(form.nb_clients_sous_pret)) {
                 throw new Error('Les clients sous prêt parcourus ne peuvent pas dépasser le total des clients sous prêt.');
             }
+            // Zone obligatoire pour toute nouvelle fiche ; une zone existante ne peut pas être retirée.
+            if (zoneInitiale === undefined && !zoneId) throw new Error(zones.length ? 'Choisissez la zone de la fiche.' : 'Ce collaborateur n’a aucune zone : affectez-lui une zone avant de saisir une fiche.');
+            if (zoneInitiale && !zoneId) throw new Error('La zone d’une fiche ne peut pas être retirée.');
             const zonePayload = zoneInitiale === undefined || zoneId !== (zoneInitiale ?? '') ? { zone_id: zoneId || null } : {};
             const payload = {
                 date: form.date, ...zonePayload, ...optionnel('montant_surplus'), ...optionnel('montant_manquant'),

@@ -178,7 +178,7 @@ export default function DirectionOverview({ mode, agenceId, period, preview, pre
         <p className="mt-3 text-3xl font-bold tabular-nums">{sousPret?.taux == null ? '—' : formatNumber(sousPret.taux) + ' %'}</p>
         <div className="mt-3 h-2 rounded-full bg-white/20" aria-hidden="true"><div className="h-2 rounded-full bg-white" style={{ width: `${Math.min(100, sousPret?.taux ?? 0)}%` }} /></div>
         <p className="mt-2 text-xs text-white/85">{sousPret ? <>{formatNumber(sousPret.parcourus)} parcourus sur {formatNumber(sousPret.base)} {sousPret.cumul ? 'clients sous prêt (cumul des fiches)' : 'clients sous prêt'}</> : '—'}</p>
-        {sousPret?.cumul && r && <p className="mt-1 text-[11px] text-white/70">Stock actuel : {formatNumber(Number(r.synthese.total_clients_sous_pret ?? 0))} clients sous prêt</p>}
+        {sousPret && Number.isFinite(sousPret.base) && Number.isFinite(sousPret.parcourus) && <p className="mt-1 text-[11px] text-white/80">Non parcourus : <strong className="tabular-nums text-white">{formatNumber(Math.max(0, sousPret.base - sousPret.parcourus))}</strong> clients sous prêt{sousPret.cumul ? ' (cumul)' : ''}</p>}
       </article>
 
       <button type="button" onClick={onQueue} disabled={!onQueue} className="rounded-2xl bg-gradient-to-br from-slate-700 to-slate-900 p-5 text-left text-white shadow-lg shadow-slate-900/20 transition enabled:hover:brightness-110">

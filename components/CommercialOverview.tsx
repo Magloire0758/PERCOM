@@ -68,7 +68,8 @@ export default function CommercialOverview({ agentId, equipeId, chef = false, is
   const totaux = equipe ? agregatsEquipe.data?.totaux : agregats.data
   const sousPret = couvertureSousPret(totaux)
   const couverture = sousPret.taux
-  const stockSousPret = totaux ? Number((totaux as Record<string, unknown>).total_clients_sous_pret ?? NaN) : NaN
+  // Clients sous prêt non parcourus, cumulés sur les fiches (base − parcourus).
+  const nonParcourus = Number.isFinite(sousPret.base) && Number.isFinite(sousPret.parcourus) ? Math.max(0, sousPret.base - sousPret.parcourus) : NaN
 
   // Rythme attendu = part des jours ouvrés du mois écoulée.
   const rythme = Math.round(joursOuvres(mois.debut, todayLome()) / Math.max(1, joursOuvres(mois.debut, finMois(mois.debut))) * 100)
@@ -125,7 +126,7 @@ export default function CommercialOverview({ agentId, equipeId, chef = false, is
           <p className="mt-3 text-3xl font-bold tabular-nums">{couverture === null ? '—' : `${formatNumber(couverture)} %`}</p>
           <div className="mt-3 h-2 rounded-full bg-white/20" aria-hidden="true"><div className="h-2 rounded-full bg-white" style={{ width: `${Math.min(100, couverture ?? 0)}%` }} /></div>
           <p className="mt-2 text-xs text-white/85">{Number.isFinite(sousPret.parcourus) ? <><strong className="tabular-nums">{formatNumber(sousPret.parcourus)}</strong> parcourus</> : '—'}{Number.isFinite(sousPret.base) && <> sur <strong className="tabular-nums">{formatNumber(sousPret.base)}</strong>{sousPret.cumul ? ' clients sous prêt (cumul des fiches)' : ' clients sous prêt'}</>}</p>
-          {sousPret.cumul && Number.isFinite(stockSousPret) && <p className="mt-auto pt-3 text-[11px] text-white/75">Stock actuel : {formatNumber(stockSousPret)} clients sous prêt</p>}
+          {Number.isFinite(nonParcourus) && <p className="mt-auto pt-3 text-[11px] text-white/80">Non parcourus : <strong className="tabular-nums text-white">{formatNumber(nonParcourus)}</strong> clients sous prêt{sousPret.cumul ? ' (cumul)' : ''}</p>}
         </article>
       </div>
 

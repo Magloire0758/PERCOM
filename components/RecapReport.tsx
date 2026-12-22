@@ -32,6 +32,7 @@ const COLONNES: { key: string; label: string; groupe: Groupe; money?: boolean; p
   { key: 'clients_parcourus', label: 'Clients parcourus', groupe: 'clients' },
   { key: 'clients_sous_pret', label: 'Clients sous prêt', groupe: 'clients' },
   { key: 'sous_pret_parcourus', label: 'Sous prêt parcourus', groupe: 'clients' },
+  { key: 'non_parcourus', label: 'Non parcourus', groupe: 'clients' },
   { key: 'couverture', label: 'Couverture sous prêt', groupe: 'clients', pct: true },
   { key: 'adhesions', label: 'Adhésions', groupe: 'produits' },
   { key: 'lyde_cash', label: 'Lydé Cash', groupe: 'produits' },
@@ -47,7 +48,9 @@ const COLONNES: { key: string; label: string; groupe: Groupe; money?: boolean; p
   { key: 'assurances_montant', label: 'Montant assurances', groupe: 'suivi', money: true },
 ]
 const couverture = (l: Ligne) => couvertureSousPret({ total_clients_sous_pret_cumul: l.clients_sous_pret_cumul ?? 0, total_sous_pret_parcourus_cumul: l.sous_pret_parcourus_cumul ?? 0 }).taux
-const valeur = (l: Ligne, key: string) => key === 'couverture' ? couverture(l) : Number(l[key] ?? 0)
+// Non parcourus = cumul des clients sous prêt − cumul des parcourus (mêmes fiches que la couverture).
+const nonParcourus = (l: Ligne) => Math.max(0, Number(l.clients_sous_pret_cumul ?? 0) - Number(l.sous_pret_parcourus_cumul ?? 0))
+const valeur = (l: Ligne, key: string) => key === 'couverture' ? couverture(l) : key === 'non_parcourus' ? nonParcourus(l) : Number(l[key] ?? 0)
 const decaler = (iso: string, jours: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + jours); return d.toISOString().slice(0, 10) }
 const STATUTS = { validees: ['validee'], toutes: ['validee', 'en_attente', 'a_corriger'] } as const
 
@@ -83,7 +86,7 @@ export default function RecapReport({ directory = { agencies: [], teams: [], mem
     .filter(l => sansFiche || Number(l.nb_fiches) > 0)
     .filter(l => !q || (parCollab ? `${l.prenom} ${l.nom} ${l.agence_nom ?? ''} ${l.equipe_nom ?? ''}` : String(l.agence_nom ?? '')).toLocaleLowerCase('fr').includes(q))
   const triees = trier(lignes, tri, (l, cle) => cle === 'nom' ? `${l.nom} ${l.prenom}` : cle === 'agence_nom' || cle === 'equipe_nom' ? String(l[cle] ?? '') : cle === 'etat' ? (parCollab ? (l.actif ? 'Actif' : 'Inactif') : (l.agence_actif ? 'Actif' : 'Inactif')) : cle === 'derniere_fiche' ? String(l.derniere_fiche ?? '') : valeur(l, cle))
-  const total = (key: string) => lignes.reduce((s, l) => s + Number(l[key] ?? 0), 0)
+  const total = (key: string) => lignes.reduce((s, l) => s + (key === 'non_parcourus' ? nonParcourus(l) : Number(l[key] ?? 0)), 0)
   const totalCouverture = couvertureSousPret({ total_clients_sous_pret_cumul: total('clients_sous_pret_cumul'), total_sous_pret_parcourus_cumul: total('sous_pret_parcourus_cumul') }).taux
   const sansFicheNb = (rpc.data?.lignes ?? []).filter(l => parCollab && Number(l.nb_fiches) === 0).length
   const cellule = (c: typeof COLONNES[number], v: number | null) => v === null ? '—' : c.pct ? `${formatNumber(v)} %` : c.money ? `${formatNumber(v)} F` : formatNumber(v)
@@ -218,7 +221,7 @@ export default function RecapReport({ directory = { agencies: [], teams: [], mem
           </tr></tfoot>}
         </table>
       </div>
-      <p className="mt-3 text-xs text-slate-500">Clients sous prêt = stock (dernière valeur saisie par zone). Couverture = parcourus ÷ clients sous prêt, cumulés sur les fiches. « Jours saisis » = journées distinctes avec au moins une fiche. Cliquez sur un titre de colonne pour trier.</p>
+      <p className="mt-3 text-xs text-slate-500">Clients sous prêt = stock (dernière valeur saisie par zone). Couverture = parcourus ÷ clients sous prêt, cumulés sur les fiches ; Non parcourus = clients sous prêt − parcourus, cumulés sur les mêmes fiches. « Jours saisis » = journées distinctes avec au moins une fiche. Cliquez sur un titre de colonne pour trier.</p>
     </section>}
 
     {fichesDe && <FichesCollaborateur agentId={fichesDe.id} nom={fichesDe.nom} periode={periode} statuts={[...STATUTS[statuts]]} admin={admin} onClose={() => setFichesDe(null)} />}

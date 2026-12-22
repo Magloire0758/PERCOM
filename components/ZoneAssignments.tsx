@@ -5,6 +5,7 @@ import { fetchAllRows } from '@/lib/supabase-pagination'
 import { assertRpc } from '@/lib/agent-reporting'
 import { networkPanel as panel, networkInput as input, networkButton as button, type Directory } from './network-ui'
 import { AffectationsTable } from './ZoneAssignmentHistory'
+import FichesSansZone from './FichesSansZone'
 
 // Affectation agents ↔ zones. Admin uniquement (RPC admin_gerer_zones_agent).
 // Prérequis des objectifs dérivés : l'objectif d'un agent = somme de ses zones.
@@ -58,6 +59,8 @@ export default function ZoneAssignments({ directory }: { directory: Directory })
         </select>
       </label>
     </section>
+
+    <FichesSansZone directory={directory} revision={revision} onAgence={setAgency} />
 
     {busy && <p role="status" className="py-6 text-sm text-slate-500">Chargement…</p>}
     {error && <div role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800"><p>{error}</p><button className={button + ' mt-3'} onClick={() => void load()}>Réessayer</button></div>}

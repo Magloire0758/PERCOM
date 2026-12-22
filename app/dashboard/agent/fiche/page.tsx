@@ -275,6 +275,11 @@ export default function FicheJournaliere() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!agent) return
+    // Zone obligatoire pour toute nouvelle fiche (contrôle aussi fait par le serveur).
+    if (!isEdit && zones.length === 0) {
+      alert('Aucune zone ne vous est affectée : vous ne pouvez pas enregistrer de fiche. Demandez à votre responsable de faire affecter votre zone.')
+      return
+    }
     const zoneObligatoire = zones.length > 1 && !(isEdit && zoneInitiale === null)
     if (zoneObligatoire && !zoneId) {
       alert('Choisissez la zone concernée par cette fiche.')
@@ -469,8 +474,8 @@ export default function FicheJournaliere() {
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
             <h3 className="font-semibold text-sm mb-3" style={{ color: '#2A4E94' }}>📍 Zone</h3>
             {zones.length === 0 ? (
-              <p className="text-xs" style={{ color: '#818387' }}>
-                {isEdit && zoneInitiale ? libelleZone(zoneInitiale) : 'Aucune zone ne vous est affectée : la fiche sera enregistrée sans zone.'}
+              <p className={isEdit ? 'text-xs' : 'text-sm font-semibold'} style={{ color: isEdit ? '#818387' : '#b91c1c' }}>
+                {isEdit && zoneInitiale ? libelleZone(zoneInitiale) : 'Aucune zone ne vous est affectée : la zone est obligatoire, vous ne pouvez pas enregistrer de fiche. Demandez à votre responsable de faire affecter votre zone.'}
               </p>
             ) : zones.length === 1 && !(isEdit && zoneInitiale === null) ? (
               <p className="text-sm font-medium" style={{ color: '#1a1a2e' }}>{libelleZone(zoneInitiale ?? zones[0].id)}</p>
